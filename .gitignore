@@ -13,4 +13,5 @@ playwright-report
 test-results
 .DS_Store
 .claude/
+_bmad/
 skills-lock.json

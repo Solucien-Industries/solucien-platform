@@ -21,12 +21,27 @@ export class JobRunner {
   private busy = false;
   private activeJobId: string | null = null;
   private activeAbort: AbortController | null = null;
+  private lastPruneAt = 0;
   constructor(private ctx: () => AppContext) {}
+
+  /** Remove expired transient records while preserving all financial and audit records. */
+  pruneExpiredData(nowMs = Date.now()): { sessions: number; authTokens: number; webhookEvents: number } {
+    const { db } = this.ctx();
+    const sessionsCutoff = new Date(nowMs - 30 * 86400_000).toISOString();
+    const tokensCutoff = new Date(nowMs - 7 * 86400_000).toISOString();
+    const webhooksCutoff = new Date(nowMs - 90 * 86400_000).toISOString();
+    const sessions = db.prepare('DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR expires_at < ?').run(sessionsCutoff, sessionsCutoff).changes;
+    const authTokens = db.prepare('DELETE FROM auth_tokens WHERE (used_at IS NOT NULL AND used_at < ?) OR expires_at < ?').run(tokensCutoff, tokensCutoff).changes;
+    const webhookEvents = db.prepare('DELETE FROM webhook_events WHERE received_at < ?').run(webhooksCutoff).changes;
+    this.lastPruneAt = nowMs;
+    return { sessions, authTokens, webhookEvents };
+  }
 
   start(intervalMs = 1000) {
     const { db } = this.ctx();
     // Jobs interrupted by a crash/redeploy go back to the queue; their completed stages are kept.
     db.prepare("UPDATE provisioning_jobs SET status = 'queued', updated_at = ? WHERE status = 'running'").run(now());
+    this.pruneExpiredData();
     this.timer = setInterval(() => void this.tick(), intervalMs);
     this.timer.unref();
   }
@@ -50,6 +65,7 @@ export class JobRunner {
   async tick(): Promise<number> {
     const c = this.ctx();
     this.sweepTimeouts();
+    if (Date.now() - this.lastPruneAt > 3600_000) this.pruneExpiredData();
     if (this.busy) return 0;
     if (!c.settings.moduleEnabled('marketplace')) return 0;
     this.busy = true; let n = 0;

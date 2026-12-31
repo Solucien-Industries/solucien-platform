@@ -77,23 +77,76 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext, routes: Ro
 export function buildOpenApi(routes: Routes, info: { title: string; version: string }) {
   const paths: Record<string, any> = {};
   const schema = (s: ZodTypeAny) => { const j = zodToJsonSchema(s, { target: 'openApi3', $refStrategy: 'none' }) as any; delete j.$schema; return j; };
+  const errRef = { content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } };
+  const okSchema = (d: RouteDef) => d.raw
+    ? { description: 'Success' }
+    : {
+      description: 'Success',
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object',
+            required: ['data'],
+            properties: {
+              data: {},
+              meta: { $ref: '#/components/schemas/PageMeta' },
+            },
+          },
+        },
+      },
+    };
   for (const d of routes.defs) {
     const p = '/api/v1' + d.path.replace(/:([A-Za-z]+)/g, '{$1}');
     const parameters: any[] = [];
     for (const m of d.path.matchAll(/:([A-Za-z]+)/g)) parameters.push({ name: m[1], in: 'path', required: true, schema: { type: 'string' } });
     if (d.query) { const j = schema(d.query); for (const [name, s] of Object.entries<any>(j.properties ?? {})) parameters.push({ name, in: 'query', required: (j.required ?? []).includes(name), schema: s }); }
     const mode = d.auth ?? 'user';
+    const responses: Record<string, any> = { '200': okSchema(d) };
+    if (d.body || d.query) {
+      responses['400'] = { description: 'Bad request', ...errRef };
+      responses['422'] = { description: 'Validation error', ...errRef };
+    }
+    if (mode !== 'public' && mode !== 'optional') responses['401'] = { description: 'Unauthenticated', ...errRef };
+    if (typeof mode === 'object') responses['403'] = { description: 'Forbidden', ...errRef };
+    if (d.path.includes(':') || d.module) responses['404'] = { description: 'Not found', ...errRef };
+    if (d.method !== 'GET') responses['409'] = { description: 'Conflict', ...errRef };
+    if (d.rateLimit) responses['429'] = { description: 'Rate limited', ...errRef };
     (paths[p] ??= {})[d.method.toLowerCase()] = {
       summary: d.summary, tags: [d.tag], parameters,
       ...(d.body ? { requestBody: { required: true, content: { 'application/json': { schema: schema(d.body) } } } } : {}),
       ...(mode === 'public' ? {} : mode === 'optional' ? { security: [{}, { bearer: [] }] } : { security: [{ bearer: [] }] }),
       ...(typeof mode === 'object' ? { description: `Requires permission: ${'permission' in mode ? mode.permission : mode.anyOf.join(' | ')}` } : {}),
-      responses: { '200': { description: 'Success' }, '401': { description: 'Unauthenticated' }, '403': { description: 'Forbidden' }, '422': { description: 'Validation error' } },
+      responses,
     };
   }
   return {
     openapi: '3.0.3', info, servers: [{ url: '/' }], paths,
-    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    components: {
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+      schemas: {
+        PageMeta: {
+          type: 'object',
+          required: ['page', 'pageSize', 'total'],
+          properties: { page: { type: 'integer' }, pageSize: { type: 'integer' }, total: { type: 'integer' } },
+        },
+        ErrorEnvelope: {
+          type: 'object',
+          required: ['error'],
+          properties: {
+            error: {
+              type: 'object',
+              required: ['code', 'message', 'requestId'],
+              properties: {
+                code: { type: 'string' },
+                message: { type: 'string' },
+                details: {},
+                requestId: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
   };
 }
 

@@ -168,4 +168,29 @@ CREATE TABLE ledger_entries (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_receipt ON orders(receipt_number) WHERE receipt_number IS NOT NULL;
 `,
   },
+  {
+    id: '0005_indexes',
+    sql: `
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
+CREATE INDEX IF NOT EXISTS idx_emails_to_created ON emails(to_address, created_at);
+CREATE INDEX IF NOT EXISTS idx_template_versions_tpl_status ON template_versions(template_id, status);
+CREATE INDEX IF NOT EXISTS idx_template_reviews_tpl ON template_reviews(template_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_project_grants_lookup ON project_access_grants(project_id, granted_to, expires_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_project_created ON provisioning_jobs(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_redemptions_order ON promotion_redemptions(order_id);
+CREATE INDEX IF NOT EXISTS idx_vouchers_owner_lookup ON vouchers(owner_id, kind, currency);
+CREATE INDEX IF NOT EXISTS idx_voucher_ledger_voucher ON voucher_ledger(voucher_id);
+CREATE INDEX IF NOT EXISTS idx_orders_user_status ON orders(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_transactions_order ON transactions(order_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_user_created ON transactions(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_transactions_status_currency ON transactions(status, currency);
+CREATE INDEX IF NOT EXISTS idx_refunds_provider_ref ON refunds(provider_ref);
+CREATE INDEX IF NOT EXISTS idx_refunds_tx ON refunds(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_webhook_events_received ON webhook_events(received_at);
+CREATE INDEX IF NOT EXISTS idx_ledger_entries_tx ON ledger_entries(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_entries_order ON ledger_entries(order_id);
+`,
+  },
 ];

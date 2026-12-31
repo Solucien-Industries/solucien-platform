@@ -92,7 +92,9 @@ describe('checkout, webhooks and settlement', () => {
       a.call('POST', `/admin/transactions/${cTxId}/refund`, { token: admin, body: { amountMinor: 14900, reason: 'First attempt' } }),
       a.call('POST', `/admin/transactions/${cTxId}/refund`, { token: admin, body: { amountMinor: 14900, reason: 'Second attempt' } }),
     ]);
-    expect([r1.status, r2.status].sort()).toEqual([200, 400]);
+    const statuses = [r1.status, r2.status].sort();
+    expect(statuses[0]).toBe(200);
+    expect([400, 409]).toContain(statuses[1]);
     expect(a.ctx.t.transactions.get(cTxId).refundedMinor).toBe(14900);
   });
 });

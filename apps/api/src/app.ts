@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import Fastify, { type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -6,8 +8,11 @@ import rateLimit from '@fastify/rate-limit';
 import cookie from '@fastify/cookie';
 import { loadEnv, type Env } from '@solucien/config';
 import { migrate, openDatabase, type Db } from '@solucien/database';
-import { GoogleProvider, MockProvider } from '@solucien/auth/server';
+import { GoogleProvider, MockProvider, safeEqual } from '@solucien/auth/server';
+import { hasPermission } from '@solucien/permissions';
 import { PaystackProvider, SandboxProvider, type PaymentProvider } from '@solucien/payments';
+
+const gzipAsync = promisify(gzip);
 import { makeTables, type AppContext, type AuthUser } from './context';
 import { HttpError, Routes, buildOpenApi, registerRoutes, unauthorized } from './http';
 import { SettingsService } from './services/settings';
@@ -40,7 +45,16 @@ export async function buildApp(opts: BuildOptions = {}) {
   };
   const app = Fastify({
     logger: opts.logger === false ? false : { level: env.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'] },
-    trustProxy: parseTrustProxy(env.TRUST_PROXY), bodyLimit: 4 * 1024 * 1024, genReqId: () => `req_${randomUUID()}`,
+    trustProxy: parseTrustProxy(env.TRUST_PROXY), bodyLimit: 4 * 1024 * 1024,
+    genReqId: (req) => {
+      const inbound = String(req.headers['x-request-id'] ?? '').trim();
+      return /^[A-Za-z0-9._-]{1,64}$/.test(inbound) ? inbound : `req_${randomUUID()}`;
+    },
+    frameworkErrors: (err, req, reply) => {
+      const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 400;
+      const code = status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST';
+      return (reply as any).code(status).send({ error: { code, message: 'The request could not be parsed.', requestId: req.id } });
+    },
   });
 
   const t = makeTables(db);
@@ -75,10 +89,46 @@ export async function buildApp(opts: BuildOptions = {}) {
     if (!body) return done(null, {});
     try { done(null, JSON.parse(body as string)); } catch { done(new HttpError(400, 'INVALID_JSON', 'The request body is not valid JSON.'), undefined); }
   });
-  app.addHook('onRequest', async (req, reply) => { reply.header('X-Request-Id', req.id); });
+  const reqMetrics = { total: 0, errors5xx: 0, durationMsSum: 0, startedAt: Date.now() };
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('X-Request-Id', req.id);
+    const urlPath = req.url.split('?')[0] ?? '';
+    if (
+      urlPath.startsWith('/api/v1/auth') ||
+      urlPath.startsWith('/api/v1/admin') ||
+      urlPath.startsWith('/api/v1/projects') ||
+      urlPath.startsWith('/api/v1/payments') ||
+      urlPath.startsWith('/api/v1/notifications') ||
+      urlPath === '/metrics'
+    ) {
+      reply.header('Cache-Control', 'no-store');
+    } else if (urlPath === '/api/v1/config/public') {
+      reply.header('Cache-Control', 'no-cache');
+    }
+  });
+  app.addHook('onResponse', async (_req, reply) => {
+    reqMetrics.total++;
+    if (reply.statusCode >= 500) reqMetrics.errors5xx++;
+    reqMetrics.durationMsSum += reply.elapsedTime;
+  });
+  app.addHook('onSend', async (req, reply, payload) => {
+    const ae = String(req.headers['accept-encoding'] ?? '');
+    if (!/\bgzip\b/i.test(ae) || reply.hasHeader('content-encoding')) return payload;
+    const ct = String(reply.getHeader('content-type') ?? '');
+    if (!/^(application\/json|text\/)/i.test(ct)) return payload;
+    const buf = typeof payload === 'string' ? Buffer.from(payload) : Buffer.isBuffer(payload) ? payload : null;
+    if (!buf || buf.length < 1024) return payload;
+    const gz = await gzipAsync(buf);
+    const prevVary = String(reply.getHeader('vary') ?? '').trim();
+    reply.header('Content-Encoding', 'gzip');
+    reply.header('Vary', prevVary ? (/\baccept-encoding\b/i.test(prevVary) ? prevVary : `${prevVary}, Accept-Encoding`) : 'Accept-Encoding');
+    reply.header('Content-Length', String(gz.length));
+    return gz;
+  });
   app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found', requestId: req.id } }));
   app.setErrorHandler((err: any, req, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send({ error: { code: err.code, message: err.message, details: err.details, requestId: req.id } });
+    if (err.statusCode === 413) return reply.code(413).send({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.', requestId: req.id } });
     if (err.statusCode === 429) return reply.code(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Please slow down and try again shortly.', requestId: req.id } });
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: { code: 'BAD_REQUEST', message: err.message, requestId: req.id } });
     req.log.error({ err }, 'unhandled error');
@@ -87,6 +137,39 @@ export async function buildApp(opts: BuildOptions = {}) {
 
   app.get('/health', async () => ({ status: 'ok' }));
   app.get('/health/ready', async (_req, reply) => { try { db.prepare('SELECT 1').get(); return { status: 'ready', provisioning: ctx.provisioner.mode }; } catch { return reply.code(503).send({ status: 'unavailable' }); } });
+  app.get('/metrics', async (req, reply) => {
+    const m = /^Bearer (\S+)$/.exec(String(req.headers.authorization ?? ''));
+    let allowed = false;
+    if (m && env.METRICS_TOKEN && safeEqual(m[1]!, env.METRICS_TOKEN)) allowed = true;
+    else if (m) {
+      const user = ctx.sessions.resolve(m[1]!);
+      if (user && user.status === 'active' && hasPermission(user, 'dashboard.view')) allowed = true;
+    }
+    if (!allowed) throw unauthorized('Metrics require a valid metrics token or dashboard.view permission.');
+    const jobRows = db.prepare('SELECT status, COUNT(*) AS n FROM provisioning_jobs GROUP BY status').all() as Array<{ status: string; n: number }>;
+    const activeSessions = (db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE revoked_at IS NULL AND expires_at > ?').get(new Date().toISOString()) as { n: number }).n;
+    const lines = [
+      '# HELP solucien_http_requests_total Total HTTP requests handled.',
+      '# TYPE solucien_http_requests_total counter',
+      `solucien_http_requests_total ${reqMetrics.total}`,
+      '# HELP solucien_http_errors_5xx_total Total 5xx HTTP responses.',
+      '# TYPE solucien_http_errors_5xx_total counter',
+      `solucien_http_errors_5xx_total ${reqMetrics.errors5xx}`,
+      '# HELP solucien_http_request_duration_ms_sum Sum of HTTP request durations in milliseconds.',
+      '# TYPE solucien_http_request_duration_ms_sum counter',
+      `solucien_http_request_duration_ms_sum ${reqMetrics.durationMsSum.toFixed(2)}`,
+      '# HELP solucien_process_uptime_seconds Process uptime in seconds.',
+      '# TYPE solucien_process_uptime_seconds gauge',
+      `solucien_process_uptime_seconds ${((Date.now() - reqMetrics.startedAt) / 1000).toFixed(1)}`,
+      '# HELP solucien_active_sessions Active non-expired sessions.',
+      '# TYPE solucien_active_sessions gauge',
+      `solucien_active_sessions ${activeSessions}`,
+      '# HELP solucien_provisioning_jobs Provisioning jobs by status.',
+      '# TYPE solucien_provisioning_jobs gauge',
+      ...jobRows.map((r) => `solucien_provisioning_jobs{status="${r.status}"} ${r.n}`),
+    ];
+    return reply.type('text/plain; version=0.0.4; charset=utf-8').send(lines.join('\n') + '\n');
+  });
 
   rbac.seedDefaults();
   const all = new Routes();

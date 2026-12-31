@@ -281,7 +281,17 @@ export function adminRoutes(c: AppContext): Routes {
       const expiresAt = new Date(Date.now() + body.hours * 3600_000).toISOString(); const gid = newId('grt');
       c.t.grants.insert({ id: gid, projectId: p.id, grantedTo: user.id, grantedBy: user.id, reason: body.reason, expiresAt, createdAt: now() });
       c.audit.record(user, req, { action: 'project.access_granted', entityType: 'project', entityId: p.id, meta: { reason: body.reason, expiresAt } });
-      return created({ expiresAt });
+      return created({ id: gid, expiresAt });
+    } });
+  r.add({ method: 'DELETE', path: '/admin/projects/:id/access-grants/:grantId', summary: 'Revoke a project access grant early (audited)', tag: 'Admin · Projects', auth: { permission: 'project.grant_access' }, module: mod,
+    params: z.object({ id: z.string(), grantId: z.string() }), handler: ({ params, user, req }) => {
+      const g = c.db.prepare('SELECT * FROM project_access_grants WHERE id = ? AND project_id = ?').get(params.grantId, params.id) as { id: string; revoked_at: string | null } | undefined;
+      if (!g) throw notFound('Access grant');
+      if (!g.revoked_at) {
+        c.db.prepare('UPDATE project_access_grants SET revoked_at = ? WHERE id = ?').run(now(), g.id);
+        c.audit.record(user, req, { action: 'project.access_revoked', entityType: 'project', entityId: params.id, meta: { grantId: g.id } });
+      }
+      return { ok: true };
     } });
 
   void ({} as TemplateStatus);

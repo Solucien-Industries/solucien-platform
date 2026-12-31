@@ -92,6 +92,7 @@ export const EnvSchema = z.object({
   ADMIN_URL: z.string().url().default('http://localhost:5174'),
   CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:5174'),
   SECRETS_ENCRYPTION_KEY: z.string().optional(),
+  METRICS_TOKEN: z.string().min(16).optional(),
   SESSION_TTL_HOURS: z.coerce.number().default(24 * 14),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().optional(),
@@ -125,7 +126,8 @@ export const EnvSchema = z.object({
 export type Env = z.infer<typeof EnvSchema>;
 
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
-  const parsed = EnvSchema.safeParse(source);
+  const cleaned = Object.fromEntries(Object.entries(source).map(([k, v]) => [k, v === '' ? undefined : v]));
+  const parsed = EnvSchema.safeParse(cleaned);
   if (!parsed.success) {
     throw new Error('Invalid environment configuration:\n' + parsed.error.issues.map((i) => ` - ${i.path.join('.')}: ${i.message}`).join('\n'));
   }
