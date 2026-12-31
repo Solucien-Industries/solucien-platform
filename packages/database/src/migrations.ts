@@ -1,0 +1,171 @@
+export interface Migration { id: string; sql: string }
+
+export const MIGRATIONS: Migration[] = [
+  {
+    id: '0001_core',
+    sql: `
+CREATE TABLE users (
+  id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT,
+  role TEXT NOT NULL DEFAULT 'user', status TEXT NOT NULL DEFAULT 'active', email_verified_at TEXT, avatar_url TEXT,
+  failed_logins INTEGER NOT NULL DEFAULT 0, locked_until TEXT, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
+  user_agent TEXT, ip TEXT, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT
+);
+CREATE INDEX idx_sessions_user ON sessions(user_id);
+CREATE TABLE oauth_accounts (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL,
+  provider_user_id TEXT NOT NULL, email TEXT, created_at TEXT NOT NULL, UNIQUE (provider, provider_user_id)
+);
+CREATE TABLE auth_tokens (
+  id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, type TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL, used_at TEXT, meta_json TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE roles (
+  id TEXT PRIMARY KEY, label TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', permissions_json TEXT NOT NULL,
+  is_system INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);
+CREATE TABLE secrets (
+  key TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, iv TEXT NOT NULL, tag TEXT NOT NULL, hint TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL, updated_by TEXT
+);
+CREATE TABLE audit_events (
+  id TEXT PRIMARY KEY, actor_id TEXT, actor_email TEXT, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT,
+  before_json TEXT, after_json TEXT, meta_json TEXT, ip TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX idx_audit_entity ON audit_events(entity_type, entity_id);
+CREATE INDEX idx_audit_created ON audit_events(created_at);
+CREATE TABLE assets (
+  id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+  data BLOB NOT NULL, created_by TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE emails (
+  id TEXT PRIMARY KEY, to_address TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
+  provider TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE notifications (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, type TEXT NOT NULL, title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '', link TEXT, read_at TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX idx_notifications_user ON notifications(user_id, created_at);
+`,
+  },
+  {
+    id: '0002_marketplace',
+    sql: `
+CREATE TABLE approved_sources (
+  id TEXT PRIMARY KEY, org TEXT NOT NULL COLLATE NOCASE, repo TEXT NOT NULL COLLATE NOCASE, description TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT, created_at TEXT NOT NULL, UNIQUE (org, repo)
+);
+CREATE TABLE templates (
+  id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '', product_type TEXT NOT NULL DEFAULT 'web_app', industry TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]', platforms_json TEXT NOT NULL DEFAULT '[]', technologies_json TEXT NOT NULL DEFAULT '[]',
+  features_json TEXT NOT NULL DEFAULT '[]', requirements_json TEXT NOT NULL DEFAULT '[]', screens_json TEXT NOT NULL DEFAULT '[]',
+  integrations_json TEXT NOT NULL DEFAULT '[]', limitations TEXT NOT NULL DEFAULT '', docs_url TEXT, demo_url TEXT,
+  thumbnail_asset_id TEXT, thumbnail_style TEXT NOT NULL DEFAULT 'web_app', accent TEXT NOT NULL DEFAULT '#1F4FD8',
+  screenshot_asset_ids_json TEXT NOT NULL DEFAULT '[]', capabilities_json TEXT NOT NULL,
+  config_fields_json TEXT NOT NULL DEFAULT '[]', required_env_json TEXT NOT NULL DEFAULT '[]', external_services_json TEXT NOT NULL DEFAULT '[]',
+  access TEXT NOT NULL DEFAULT 'free', price_cents INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
+  complexity TEXT NOT NULL DEFAULT 'standard', status TEXT NOT NULL DEFAULT 'draft', visibility TEXT NOT NULL DEFAULT 'public',
+  featured INTEGER NOT NULL DEFAULT 0, owner_id TEXT, source_id TEXT, current_version_id TEXT, review_notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, published_at TEXT
+);
+CREATE INDEX idx_templates_status ON templates(status);
+CREATE TABLE template_versions (
+  id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE, version TEXT NOT NULL,
+  ref_type TEXT NOT NULL, ref TEXT NOT NULL, commit_sha TEXT NOT NULL, source_org TEXT NOT NULL, source_repo TEXT NOT NULL,
+  release_notes TEXT NOT NULL DEFAULT '', compatibility TEXT NOT NULL DEFAULT '', breaking_changes TEXT NOT NULL DEFAULT '',
+  checks_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', created_by TEXT, approved_by TEXT,
+  created_at TEXT NOT NULL, approved_at TEXT, published_at TEXT, UNIQUE (template_id, version)
+);
+-- Pinned references are immutable once registered.
+CREATE TRIGGER template_versions_immutable BEFORE UPDATE OF ref_type, ref, commit_sha, source_org, source_repo, version ON template_versions
+BEGIN SELECT RAISE(ABORT, 'template version source is immutable'); END;
+CREATE TABLE template_reviews (
+  id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE, version_id TEXT,
+  reviewer_id TEXT NOT NULL, decision TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE entitlements (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, template_id TEXT NOT NULL REFERENCES templates(id),
+  order_id TEXT, created_at TEXT NOT NULL, UNIQUE (user_id, template_id)
+);
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, template_id TEXT NOT NULL REFERENCES templates(id),
+  template_version_id TEXT NOT NULL REFERENCES template_versions(id), version_label TEXT NOT NULL, commit_sha TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'provisioning', repo_name TEXT NOT NULL UNIQUE, repo_url TEXT, repo_full_name TEXT, mode TEXT NOT NULL DEFAULT 'sandbox',
+  config_json TEXT NOT NULL DEFAULT '{}', idempotency_key TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_activity_at TEXT NOT NULL,
+  UNIQUE (owner_id, idempotency_key)
+);
+CREATE INDEX idx_projects_owner ON projects(owner_id);
+CREATE TABLE project_members (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL, added_by TEXT, added_at TEXT NOT NULL, PRIMARY KEY (project_id, user_id)
+);
+CREATE TABLE project_access_grants (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, granted_to TEXT NOT NULL, granted_by TEXT NOT NULL,
+  reason TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE provisioning_jobs (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, status TEXT NOT NULL DEFAULT 'queued',
+  stage TEXT NOT NULL DEFAULT 'validate', stages_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, error_code TEXT, error_message TEXT,
+  initiated_by TEXT, cancel_requested INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
+);
+CREATE INDEX idx_jobs_status ON provisioning_jobs(status);
+`,
+  },
+  {
+    id: '0003_commerce',
+    sql: `
+CREATE TABLE promotions (
+  id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE COLLATE NOCASE, label TEXT NOT NULL, type TEXT NOT NULL, value INTEGER NOT NULL, currency TEXT,
+  min_spend_minor INTEGER NOT NULL DEFAULT 0, max_discount_minor INTEGER, starts_at TEXT, expires_at TEXT, max_redemptions INTEGER,
+  per_user_limit INTEGER, stackable INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, new_customers_only INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE promotion_redemptions (
+  id TEXT PRIMARY KEY, promotion_id TEXT NOT NULL REFERENCES promotions(id), user_id TEXT NOT NULL, order_id TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'reserved', created_at TEXT NOT NULL
+);
+CREATE INDEX idx_redemptions_promo ON promotion_redemptions(promotion_id);
+CREATE TABLE vouchers (
+  id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE COLLATE NOCASE, kind TEXT NOT NULL, currency TEXT NOT NULL, initial_minor INTEGER NOT NULL,
+  balance_minor INTEGER NOT NULL, owner_id TEXT, expires_at TEXT, status TEXT NOT NULL DEFAULT 'active', created_by TEXT, created_at TEXT NOT NULL,
+  CHECK (balance_minor >= 0)
+);
+CREATE TABLE voucher_ledger (
+  id TEXT PRIMARY KEY, voucher_id TEXT NOT NULL REFERENCES vouchers(id), delta_minor INTEGER NOT NULL, kind TEXT NOT NULL,
+  order_id TEXT, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE orders (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), currency TEXT NOT NULL, subtotal_minor INTEGER NOT NULL, discount_minor INTEGER NOT NULL,
+  fee_minor INTEGER NOT NULL, tax_minor INTEGER NOT NULL, voucher_minor INTEGER NOT NULL, total_minor INTEGER NOT NULL, status TEXT NOT NULL,
+  promo_code TEXT, voucher_code TEXT, lines_json TEXT NOT NULL, receipt_number TEXT, idempotency_key TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (user_id, idempotency_key)
+);
+CREATE TABLE transactions (
+  id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), user_id TEXT NOT NULL, provider TEXT NOT NULL, method TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, provider_ref TEXT UNIQUE, redirect_url TEXT, refunded_minor INTEGER NOT NULL DEFAULT 0,
+  failure_reason TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE refunds (
+  id TEXT PRIMARY KEY, transaction_id TEXT NOT NULL REFERENCES transactions(id), amount_minor INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  provider_ref TEXT, status TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE webhook_events (
+  id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL, received_at TEXT NOT NULL, UNIQUE (provider, event_id)
+);
+CREATE TABLE ledger_entries (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, transaction_id TEXT, order_id TEXT, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, created_at TEXT NOT NULL
+);
+`,
+  },
+  {
+    id: '0004_receipt_unique',
+    sql: `
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_receipt ON orders(receipt_number) WHERE receipt_number IS NOT NULL;
+`,
+  },
+];

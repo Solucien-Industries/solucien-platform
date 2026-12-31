@@ -1,0 +1,45 @@
+{
+  "name": "solucien-web-template",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Solucien Industries universal web application starter: API, Admin Panel and User Frontend with the Template Marketplace.",
+  "packageManager": "npm@10.9.9",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "dev:api": "npm run dev -w @solucien/api",
+    "dev:admin": "npm run dev -w @solucien/admin",
+    "dev:web": "npm run dev -w @solucien/web",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "test:integration": "vitest run --config tests/vitest.config.ts tests/integration",
+    "test:security": "vitest run --config tests/vitest.config.ts tests/security",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
+    "affected": "node scripts/affected.mjs",
+    "db:migrate": "npm run db:migrate -w @solucien/api",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.10.0",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0",
+    "vitest": "^2.1.8"
+  }
+}

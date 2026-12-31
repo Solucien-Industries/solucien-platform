@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.turbo
+.git
+data
+.env
+*.log
+tests/e2e/test-results
+.claude
+skills-lock.json
+_bmad
+_bmad-output

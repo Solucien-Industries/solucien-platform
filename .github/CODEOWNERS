@@ -1,0 +1,9 @@
+# Replace @Solucien-Industries/maintainers with a real GitHub team (create it first), then enable
+# "Require review from Code Owners" in the branch ruleset.
+*                          @Solucien-Industries/maintainers
+/packages/permissions/     @Solucien-Industries/maintainers
+/packages/auth/            @Solucien-Industries/maintainers
+/packages/payments/        @Solucien-Industries/maintainers
+/apps/api/src/modules/     @Solucien-Industries/maintainers
+/.github/                  @Solucien-Industries/maintainers
+/deploy/                   @Solucien-Industries/maintainers

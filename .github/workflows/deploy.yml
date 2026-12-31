@@ -1,0 +1,96 @@
+name: Deploy
+
+# Every push to main builds immutable images and deploys to STAGING.
+# Production is promoted manually and protected by the "production" environment's required reviewers.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      tag:
+        description: Image tag (defaults to the commit SHA)
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/solucien
+
+jobs:
+  images:
+    name: Build & push / ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { app: [api, web, admin] }
+    outputs:
+      tag: ${{ steps.t.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        if: inputs.tag == ''
+      - id: t
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          TAG="${INPUT_TAG:-$COMMIT_SHA}"
+          if ! printf '%s' "$TAG" | grep -Eq '^[A-Za-z0-9_.-]{1,128}$'; then
+            echo "Invalid image tag: $TAG" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      # When promoting an existing tag, re-tag its immutable digest instead of rebuilding HEAD under that tag.
+      - if: inputs.tag != ''
+        env:
+          SRC_TAG: ${{ steps.t.outputs.tag }}
+          ENV_TAG: ${{ inputs.environment || 'staging' }}
+          APP: ${{ matrix.app }}
+        run: |
+          docker buildx imagetools create -t "${IMAGE_PREFIX}-${APP}:${ENV_TAG}" "${IMAGE_PREFIX}-${APP}:${SRC_TAG}"
+      - if: inputs.tag == ''
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-${{ matrix.app }}:${{ steps.t.outputs.tag }}
+            ${{ env.IMAGE_PREFIX }}-${{ matrix.app }}:${{ (inputs.environment || 'staging') }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  deploy:
+    name: Deploy / ${{ inputs.environment || 'staging' }}
+    needs: images
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'staging' }}   # production requires approval configured in repo settings
+    steps:
+      - name: Trigger platform deploy hooks
+        env:
+          HOOK_API: ${{ secrets.DEPLOY_HOOK_API }}
+          HOOK_WEB: ${{ secrets.DEPLOY_HOOK_WEB }}
+          HOOK_ADMIN: ${{ secrets.DEPLOY_HOOK_ADMIN }}
+          TAG: ${{ needs.images.outputs.tag }}
+        run: |
+          # Works with Render / Railway / Coolify / any platform exposing a deploy webhook. See docs/deployment.md.
+          for name in API WEB ADMIN; do
+            hook="HOOK_$name"; url="${!hook}"
+            if [ -z "$url" ]; then echo "::warning::DEPLOY_HOOK_$name is not configured for this environment; skipping."; continue; fi
+            curl --fail --silent --show-error -X POST "$url" -H "Content-Type: application/json" -d "{\"image_tag\":\"$TAG\"}"
+            echo "Triggered $name"
+          done
+      - name: Smoke test
+        env: { API_HEALTH_URL: '${{ vars.API_HEALTH_URL }}' }
+        run: |
+          [ -z "$API_HEALTH_URL" ] && { echo "::warning::API_HEALTH_URL variable not set; skipping smoke test."; exit 0; }
+          for i in $(seq 1 30); do curl -fsS "$API_HEALTH_URL" && exit 0; sleep 10; done; echo "API did not become healthy"; exit 1

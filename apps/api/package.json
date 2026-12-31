@@ -1,0 +1,17 @@
+{
+  "name": "@solucien/api", "version": "1.0.0", "private": true, "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
+    "build": "tsup && node scripts/emit-runtime-package.mjs",
+    "start": "node dist/server.js",
+    "db:migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
+    "typecheck": "tsc --noEmit", "lint": "eslint src", "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.1", "@fastify/cors": "^10.0.1", "@fastify/helmet": "^13.0.0", "@fastify/rate-limit": "^10.2.1",
+    "fastify": "^5.2.0", "zod": "^3.24.1", "zod-to-json-schema": "^3.24.1", "better-sqlite3": "^11.7.0",
+    "@solucien/auth": "*", "@solucien/config": "*", "@solucien/database": "*", "@solucien/notifications": "*",
+    "@solucien/payments": "*", "@solucien/permissions": "*", "@solucien/promotions": "*", "@solucien/types": "*", "@solucien/utils": "*"
+  },
+  "devDependencies": { "tsup": "^8.3.5", "@types/better-sqlite3": "^7.6.12" }
+}

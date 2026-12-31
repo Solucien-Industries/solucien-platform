@@ -1,0 +1,28 @@
+import { useState } from 'react';
+import { ScrollText } from 'lucide-react';
+import { formatDate } from '@solucien/utils';
+import type { AuditEvent } from '@solucien/types';
+import { Button, Card, DataTable, EmptyState, ErrorState, KeyValue, Modal, PageHeader, Pagination, SelectField, TextField, useAsync, useDebounced } from '@solucien/ui';
+import { api } from '../api';
+
+export function AuditPage() {
+  const [entityType, setEntityType] = useState(''); const [action, setAction] = useState(''); const [page, setPage] = useState(1); const da = useDebounced(action); const [open, setOpen] = useState<AuditEvent | null>(null);
+  const list = useAsync(() => api.audit({ entityType, action: da, page, pageSize: 25 }), [entityType, da, page]);
+  return (
+    <div className="stack-lg">
+      <PageHeader title="Audit log" description="An append-only record of sensitive actions: who did what, when, and what changed. Secrets are never recorded." />
+      <Card>
+        <div className="card-header" style={{ flexWrap: 'wrap' }}><div className="row" style={{ flexWrap: 'wrap' }}><div style={{ width: 200 }}><SelectField aria-label="Entity type" value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }}><option value="">All entities</option>{['template', 'project', 'user', 'role', 'config', 'transaction', 'order', 'promotion', 'voucher', 'source', 'github', 'asset', 'provisioning_job'].map((t) => <option key={t}>{t}</option>)}</SelectField></div>
+          <div style={{ width: 240 }}><TextField aria-label="Action prefix" placeholder="Action, e.g. template.publish" value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} /></div></div></div>
+        {list.error ? <div className="card-body"><ErrorState error={list.error} onRetry={list.reload} /></div> : <>
+          <DataTable<AuditEvent> rows={list.data?.data ?? []} rowKey={(e) => e.id} onRowClick={setOpen} empty={<EmptyState icon={<ScrollText size={20} />} title="No events" />}
+            columns={[{ key: 'w', header: 'When', render: (e) => <span className="muted nowrap">{formatDate(e.createdAt, true)}</span> }, { key: 'a', header: 'Action', render: (e) => <code>{e.action}</code> }, { key: 'e', header: 'Entity', render: (e) => <span>{e.entityType}<span className="muted mono"> {e.entityId?.slice(0, 14)}</span></span> }, { key: 'u', header: 'Actor', render: (e) => e.actorEmail ?? <span className="muted">system</span> }, { key: 'i', header: 'IP', render: (e) => <span className="muted mono">{e.ip ?? '—'}</span> }]} />
+          {list.data && <Pagination page={page} pageSize={list.data.meta.pageSize} total={list.data.meta.total} onChange={setPage} />}</>}
+      </Card>
+      <Modal open={!!open} onClose={() => setOpen(null)} size="lg" title="Audit event" footer={<Button onClick={() => setOpen(null)}>Close</Button>}>
+        {open && <div className="stack"><KeyValue items={[['Action', <code>{open.action}</code>], ['Actor', open.actorEmail ?? 'system'], ['When', formatDate(open.createdAt, true)], ['Entity', `${open.entityType} ${open.entityId ?? ''}`], ['IP', open.ip ?? '—']]} />
+          {open.before != null && <div><h4>Before</h4><div className="json">{JSON.stringify(open.before, null, 2)}</div></div>}{open.after != null && <div><h4>After</h4><div className="json">{JSON.stringify(open.after, null, 2)}</div></div>}{open.meta != null && <div><h4>Details</h4><div className="json">{JSON.stringify(open.meta, null, 2)}</div></div>}</div>}
+      </Modal>
+    </div>
+  );
+}

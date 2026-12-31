@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+
+jobs:
+  # Decides what changed. Shared-package changes automatically mark every dependent app as affected.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.a.outputs.api }}
+      admin: ${{ steps.a.outputs.admin }}
+      web: ${{ steps.a.outputs.web }}
+      integration: ${{ steps.a.outputs.integration }}
+      all: ${{ steps.a.outputs.all }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - id: a
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          node scripts/affected.mjs --base "${BASE:-origin/main}" --github-output
+
+  # The three jobs below ALWAYS run so their names can be required status checks.
+  # When nothing relevant changed they finish immediately and report success.
+  api:
+    name: API / Verify
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip (not affected)
+        if: needs.changes.outputs.api != 'true'
+        run: echo "API and its dependencies are unchanged — nothing to verify."
+      - if: needs.changes.outputs.api == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - if: needs.changes.outputs.api == 'true'
+        run: npm ci
+      - if: needs.changes.outputs.api == 'true'
+        run: npx turbo run typecheck lint test --filter=@solucien/api...
+      - if: needs.changes.outputs.api == 'true'
+        run: npm run build -w @solucien/api
+
+  admin:
+    name: Admin / Verify
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip (not affected)
+        if: needs.changes.outputs.admin != 'true'
+        run: echo "Admin and its dependencies are unchanged — nothing to verify."
+      - if: needs.changes.outputs.admin == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - if: needs.changes.outputs.admin == 'true'
+        run: npm ci
+      - if: needs.changes.outputs.admin == 'true'
+        run: npx turbo run typecheck lint test build --filter=@solucien/admin...
+
+  web:
+    name: Web / Verify
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip (not affected)
+        if: needs.changes.outputs.web != 'true'
+        run: echo "Web and its dependencies are unchanged — nothing to verify."
+      - if: needs.changes.outputs.web == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - if: needs.changes.outputs.web == 'true'
+        run: npm ci
+      - if: needs.changes.outputs.web == 'true'
+        run: npx turbo run typecheck lint test build --filter=@solucien/web...
+
+  integration:
+    name: Integration / API contract & security
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip (not affected)
+        if: needs.changes.outputs.integration != 'true'
+        run: echo "No API-affecting changes."
+      - if: needs.changes.outputs.integration == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - if: needs.changes.outputs.integration == 'true'
+        run: npm ci
+      - if: needs.changes.outputs.integration == 'true'
+        run: npm run test:integration && npm run test:security
+      - if: needs.changes.outputs.integration == 'true'
+        run: npx vitest run --config tests/vitest.config.ts tests/unit
+
+  # Rolls everything up into a single stable name for branch protection.
+  gate:
+    name: CI / All checks
+    if: always()
+    needs: [api, admin, web, integration]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          printf '%s\n' "$NEEDS_JSON"
+          node -e 'const n = JSON.parse(process.env.NEEDS_JSON); const bad = Object.entries(n).filter(([,v]) => v.result === "failure" || v.result === "cancelled"); if (bad.length) { console.error("Failed jobs:", bad.map(([k]) => k).join(", ")); process.exit(1); }'

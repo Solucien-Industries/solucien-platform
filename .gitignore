@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.turbo
+.env
+.env.local
+*.log
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+playwright-report
+test-results
+.DS_Store

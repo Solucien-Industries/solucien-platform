@@ -1,0 +1,5 @@
+{ "name": "@solucien/database", "version": "1.0.0", "private": true, "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc --noEmit", "lint": "eslint src", "test": "vitest run --passWithNoTests" },
+  "dependencies": { "better-sqlite3": "^11.7.0", "@solucien/utils": "*" },
+  "devDependencies": { "@types/better-sqlite3": "^7.6.12" } }
