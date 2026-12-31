@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { BadgePercent, CreditCard, Plus, Undo2 } from 'lucide-react';
+import { BadgePercent, CreditCard, Download, Plus, Undo2 } from 'lucide-react';
 import { formatDate, formatMoney, fromMinor, minorFactor, relativeTime, titleCase, toMinor } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
 import type { PromotionDto, ProviderInfo, TransactionDto, VoucherDto } from '@solucien/types';
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, DataTable, EmptyState, ErrorState, Modal, PageHeader, Pagination, SearchInput, SelectField, StatusBadge, Switch, Tabs, TextAreaField, TextField, useAsync, useDebounced, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
+import { downloadCsv } from '../csv';
 import { usePlatform } from '../platform';
 
 export function PaymentsPage() {
@@ -22,7 +23,8 @@ function Transactions() {
   const refund = async () => { if (!ref || !refundValid) return; setBusy(true); try { await api.refund(ref.id, { amountMinor: refundMinor, reason }); toast.success('Refund issued'); setRef(null); list.reload(); } catch (e) { toast.error('Refund failed', errMsg(e)); } finally { setBusy(false); } };
   return <Card>
     <div className="card-header" style={{ flexWrap: 'wrap' }}><div style={{ width: 300, maxWidth: '100%' }}><SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Email, reference or ID" /></div>
-      <div style={{ width: 200 }}><SelectField aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['pending', 'succeeded', 'failed', 'partially_refunded', 'refunded'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</SelectField></div></div>
+      <div className="row-sm"><div style={{ width: 200 }}><SelectField aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['pending', 'succeeded', 'failed', 'partially_refunded', 'refunded'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</SelectField></div>
+      <Button size="sm" disabled={!list.data?.data?.length} onClick={() => downloadCsv('solucien-transactions.csv', ['ID', 'Customer', 'Reference', 'Method', 'Provider', 'Amount', 'Refunded', 'Currency', 'Status', 'Date'], (list.data?.data ?? []).map((t) => [t.id, t.userEmail ?? '', t.providerRef ?? '', t.method, t.provider, fromMinor(t.amountMinor, t.currency), fromMinor(t.refundedMinor, t.currency), t.currency, t.status, t.createdAt]))}><Download size={14} />CSV</Button></div></div>
     {list.error ? <div className="card-body"><ErrorState error={list.error} onRetry={list.reload} /></div> : <>
       <DataTable<TransactionDto> rows={list.data?.data ?? []} rowKey={(t) => t.id} empty={<EmptyState icon={<CreditCard size={20} />} title="No transactions" description="Payments appear here when customers check out." />}
         columns={[{ key: 'c', header: 'Customer', render: (t) => <div><div className="strong">{t.userEmail}</div><div className="small muted mono">{t.providerRef}</div></div> }, { key: 'a', header: 'Amount', align: 'right', render: (t) => <div><div className="strong">{formatMoney(t.amountMinor, t.currency)}</div>{t.refundedMinor > 0 && <div className="small muted">−{formatMoney(t.refundedMinor, t.currency)} refunded</div>}</div> },
@@ -73,13 +75,20 @@ function Coupons() {
       await api.savePromotion(body, f.id); toast.success(f.id ? 'Coupon updated' : 'Coupon created'); setF(null); list.reload(); } catch (e) { toast.error('Could not save coupon', errMsg(e)); } finally { setBusy(false); }
   };
   const toggle = async (p: PromotionDto) => { try { await api.savePromotion({ code: p.code, active: !p.active }, p.id); list.reload(); } catch (e) { toast.error('Could not update', errMsg(e)); } };
+  const editRow = (p: PromotionDto) => setF({
+    id: p.id, code: p.code, label: p.label, type: p.type,
+    value: p.type === 'fixed' ? fromMinor(p.value, p.currency ?? config.regional.defaultCurrency) : p.value,
+    currency: p.currency ?? config.regional.defaultCurrency, minSpendMinor: p.minSpendMinor, maxDiscountMinor: p.maxDiscountMinor,
+    expiresAt: p.expiresAt ? p.expiresAt.slice(0, 10) : '', maxRedemptions: p.maxRedemptions, perUserLimit: p.perUserLimit,
+    stackable: p.stackable, newCustomersOnly: p.newCustomersOnly, active: p.active,
+  });
   return <Card><CardHeader title="Coupons & promo codes" actions={manage && <Button variant="primary" size="sm" onClick={() => setF(blank)}><Plus size={14} />New coupon</Button>} />
-    {list.error ? <div className="card-body"><ErrorState error={list.error} onRetry={list.reload} /></div> : <DataTable<PromotionDto> rows={list.data ?? []} rowKey={(p) => p.id} empty={<EmptyState icon={<BadgePercent size={20} />} title="No coupons yet" />}
+    {list.error ? <div className="card-body"><ErrorState error={list.error} onRetry={list.reload} /></div> : <DataTable<PromotionDto> rows={list.data ?? []} rowKey={(p) => p.id} onRowClick={manage ? editRow : undefined} empty={<EmptyState icon={<BadgePercent size={20} />} title="No coupons yet" />}
       columns={[{ key: 'c', header: 'Code', render: (p) => <div><code>{p.code}</code><div className="small muted">{p.label}</div></div> }, { key: 'v', header: 'Discount', render: (p) => p.type === 'percent' ? `${p.value}%` : formatMoney(p.value, p.currency ?? 'USD') },
         { key: 'r', header: 'Rules', render: (p) => <div className="row-sm wrap">{p.minSpendMinor > 0 && <span className="tag">Min {formatMoney(p.minSpendMinor, p.currency ?? 'USD')}</span>}{p.newCustomersOnly && <span className="tag">First order</span>}{p.perUserLimit && <span className="tag">{p.perUserLimit}/user</span>}{p.stackable && <span className="tag">Stackable</span>}</div> },
         { key: 'u', header: 'Used', render: (p) => `${p.redemptions}${p.maxRedemptions ? ` / ${p.maxRedemptions}` : ''}` }, { key: 'x', header: 'Expires', render: (p) => <span className="muted">{p.expiresAt ? formatDate(p.expiresAt) : 'Never'}</span> },
-        { key: 'a', header: 'Active', align: 'right', render: (p) => <Switch label={`Toggle ${p.code}`} checked={p.active} disabled={!manage} onChange={() => toggle(p)} /> }]} />}
-    <Modal open={!!f} onClose={() => setF(null)} size="lg" title="New coupon" footer={<><Button onClick={() => setF(null)}>Cancel</Button><Button variant="primary" loading={busy} disabled={!f || f.code.length < 3} onClick={save}>Create coupon</Button></>}>
+        { key: 'a', header: 'Active', align: 'right', render: (p) => <span onClick={(e) => e.stopPropagation()}><Switch label={`Toggle ${p.code}`} checked={p.active} disabled={!manage} onChange={() => toggle(p)} /></span> }]} />}
+    <Modal open={!!f} onClose={() => setF(null)} size="lg" title={f?.id ? `Edit coupon ${f.code}` : 'New coupon'} footer={<><Button onClick={() => setF(null)}>Cancel</Button><Button variant="primary" loading={busy} disabled={!f || f.code.length < 3} onClick={save}>{f?.id ? 'Save changes' : 'Create coupon'}</Button></>}>
       {f && <div className="stack"><div className="grid grid-2"><TextField label="Code" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="SUMMER20" /><TextField label="Label" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></div>
         <div className="grid grid-3"><SelectField label="Type" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as 'percent' | 'fixed' })}><option value="percent">Percentage</option><option value="fixed">Fixed amount</option></SelectField><TextField label={f.type === 'percent' ? 'Percent off' : 'Amount off'} type="number" min={f.type === 'percent' ? 1 : minorFactor(f.currency) === 1 ? 1 : 0.01} step={f.type === 'percent' ? 1 : minorFactor(f.currency) === 1 ? 1 : 0.01} value={f.value} onChange={(e) => setF({ ...f, value: Number(e.target.value) })} />
           {f.type === 'fixed' ? <SelectField label="Currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{config.regional.currencies.map((c) => <option key={c}>{c}</option>)}</SelectField> : <TextField label="Max discount (minor units)" type="number" min={1} value={f.maxDiscountMinor ?? ''} onChange={(e) => setF({ ...f, maxDiscountMinor: e.target.value ? Number(e.target.value) : null })} />}</div>
@@ -98,6 +107,6 @@ function Vouchers() {
         { key: 'b', header: 'Balance', align: 'right', render: (v) => <span><span className="strong">{formatMoney(v.balanceMinor, v.currency)}</span><span className="muted"> / {formatMoney(v.initialMinor, v.currency)}</span></span> }, { key: 's', header: 'Status', render: (v) => <StatusBadge status={v.status} /> }, { key: 'd', header: 'Issued', render: (v) => <span className="muted">{relativeTime(v.createdAt)}</span> }]} />}
     <Modal open={open} onClose={() => setOpen(false)} title="Issue voucher or credit" footer={<><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" loading={busy} disabled={!f.amount || (f.kind === 'credit' && !f.ownerEmail)} onClick={issue}>Issue</Button></>}>
       <div className="stack"><SelectField label="Type" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as 'gift' | 'credit' })}><option value="gift">Gift voucher (redeemable by code)</option><option value="credit">Store credit (tied to a customer)</option></SelectField>
-        <div className="grid grid-2"><TextField label="Amount" type="number" min="1" step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /><SelectField label="Currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{config.regional.currencies.map((c) => <option key={c}>{c}</option>)}</SelectField></div>
+        <div className="grid grid-2"><TextField label="Amount" type="number" min={minorFactor(f.currency) === 1 ? '1' : '0.01'} step={minorFactor(f.currency) === 1 ? '1' : '0.01'} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /><SelectField label="Currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{config.regional.currencies.map((c) => <option key={c}>{c}</option>)}</SelectField></div>
         {f.kind === 'credit' ? <TextField label="Customer email" type="email" value={f.ownerEmail} onChange={(e) => setF({ ...f, ownerEmail: e.target.value })} /> : <TextField label="Custom code (optional)" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} help="Leave blank to generate one." />}</div></Modal></Card>;
 }

@@ -32,6 +32,13 @@ export const PERMISSIONS = {
   'payment.configure': 'Configure payment methods, providers and routing',
   'promotion.view': 'View coupons, vouchers and campaigns',
   'promotion.manage': 'Create and edit coupons, vouchers and campaigns',
+  'subscription.view': 'View subscription plans and team workspaces',
+  'subscription.manage': 'Manage subscription plans and team quotas',
+  'lead.view': 'View sales leads pipeline',
+  'lead.manage': 'Update lead status, quotes and follow-ups',
+  'support.view': 'View customer support tickets and help articles',
+  'support.manage': 'Respond to tickets and manage help centre content',
+  'announcement.manage': 'Publish and manage in-app announcements',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -53,9 +60,9 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     permissions: ALL_PERMISSIONS.filter((p) => !ADMIN_EXCLUDED.includes(p)) },
   { id: 'manager', label: 'Manager', system: true, description: 'Runs catalogue, promotions and reporting.',
     permissions: ['admin.access', 'dashboard.view', 'user.view', 'template.view', 'template.create', 'template.edit_metadata', 'template.submit_review',
-      'template.review', 'template.approve', 'template.view_provisioning', 'payment.view', 'promotion.view', 'promotion.manage'] },
+      'template.review', 'template.approve', 'template.view_provisioning', 'payment.view', 'promotion.view', 'promotion.manage', 'subscription.view', 'lead.view', 'lead.manage', 'support.view', 'announcement.manage'] },
   { id: 'support', label: 'Support', system: true, description: 'Inspects users, transactions and provisioning. No refunds, secrets or role changes.',
-    permissions: ['admin.access', 'dashboard.view', 'user.view', 'template.view', 'template.view_provisioning', 'project.support_view', 'payment.view'] },
+    permissions: ['admin.access', 'dashboard.view', 'user.view', 'template.view', 'template.view_provisioning', 'project.support_view', 'payment.view', 'support.view', 'support.manage', 'lead.view'] },
   { id: 'catalogue_editor', label: 'Catalogue Editor', system: false, description: 'Writes and maintains catalogue metadata. Cannot publish or touch the GitHub connection.',
     permissions: ['admin.access', 'template.view', 'template.create', 'template.edit_metadata', 'template.submit_review'] },
   { id: 'reviewer', label: 'Reviewer', system: false, description: 'Records review decisions on submitted templates.',

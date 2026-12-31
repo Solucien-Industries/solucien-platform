@@ -1,0 +1,115 @@
+import { useState, type FormEvent } from 'react';
+import { ArrowUpRight, Mail, MapPin, Phone } from 'lucide-react';
+import { COMPANY_INFO } from '@solucien/config';
+import { Alert, Badge, Button, Card, CardHeader, PageHeader, SelectField, TextAreaField, TextField, useToast } from '@solucien/ui';
+import { api, errMsg } from '../api';
+
+export function CompanyPage() {
+  const toast = useToast();
+  const [topic, setTopic] = useState('Custom software build');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [company, setCompany] = useState('');
+  const [phone, setPhone] = useState('');
+  const [brief, setBrief] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.submitLead({
+        name, email, company, phone,
+        message: `[${topic}] ${brief}`.trim(),
+      });
+      setSent(true);
+      setName(''); setEmail(''); setCompany(''); setPhone(''); setBrief('');
+      toast.success('Enquiry received', COMPANY_INFO.responseTime);
+    } catch (err) {
+      toast.error('Could not send request', errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="container page"><div className="stack-lg">
+      <PageHeader
+        title="Solucien Industries"
+        description={COMPANY_INFO.summary}
+        actions={<a className="btn btn-secondary" href={COMPANY_INFO.websiteUrl} target="_blank" rel="noreferrer noopener">Visit solucien.co.za<ArrowUpRight size={14} /></a>}
+      />
+
+      <div className="grid grid-3">
+        {COMPANY_INFO.services.map((s) => (
+          <Card key={s.index} pad><div className="stack-sm">
+            <span className="mono small" style={{ color: 'var(--primary-ink)', fontWeight: 600 }}>{s.index}</span>
+            <h3>{s.title}</h3>
+            <p className="small text-2">{s.description}</p>
+          </div></Card>
+        ))}
+      </div>
+
+      <section className="stack">
+        <div><h2>Products</h2><p className="muted small" style={{ marginTop: 4 }}>Platforms built and operated alongside client engagements.</p></div>
+        <div className="grid grid-3">
+          {COMPANY_INFO.products.map((p) => (
+            <Card key={p.name} pad><div className="stack-sm">
+              <div className="row-between"><h3>{p.name}</h3>{p.url && <a className="small row-sm" href={p.url} target="_blank" rel="noreferrer noopener">Learn more<ArrowUpRight size={13} /></a>}</div>
+              <p className="small text-2">{p.description}</p>
+            </div></Card>
+          ))}
+        </div>
+      </section>
+
+      <section className="stack">
+        <div><h2>How we operate</h2></div>
+        <div className="grid grid-3">
+          {COMPANY_INFO.principles.map((p) => (
+            <div key={p.label} className="card card-pad"><div className="strong small">{p.label}</div><div className="small muted" style={{ marginTop: 3 }}>{p.detail}</div></div>
+          ))}
+        </div>
+      </section>
+
+      <div className="checkout-grid" id="contact">
+        <Card><CardHeader title="Work with us" description={COMPANY_INFO.responseTime} /><div className="card-body">
+          {sent ? <Alert tone="success" title="Request sent">Thank you for reaching out. Our team will follow up with you shortly.</Alert> : (
+            <form className="stack" onSubmit={submit}>
+              <SelectField label="How can we help?" value={topic} onChange={(e) => setTopic(e.target.value)}>
+                <option>Custom software build</option>
+                <option>Consulting and strategy</option>
+                <option>Server or platform migration</option>
+                <option>Product or partnership (TikkoTac, Nani, SolPay)</option>
+                <option>Something else</option>
+              </SelectField>
+              <div className="grid grid-2">
+                <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
+                <TextField label="Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="grid grid-2">
+                <TextField label="Company / Institution" value={company} onChange={(e) => setCompany(e.target.value)} />
+                <TextField label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </div>
+              <TextAreaField label="Project brief" required value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Tell us about your scope, timeline, or migration requirements." />
+              <div><Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !email.trim() || !brief.trim()}>Send request</Button></div>
+            </form>
+          )}
+        </div></Card>
+
+        <div className="stack">
+          <Card pad><div className="stack">
+            <div className="row-between"><h4>Pretoria office</h4><Badge plain>Reg. {COMPANY_INFO.registrationNumber}</Badge></div>
+            <div className="row-sm small text-2" style={{ alignItems: 'flex-start' }}><MapPin size={15} className="muted" style={{ marginTop: 2, flex: 'none' }} /><div>{COMPANY_INFO.addressLines.map((line) => <div key={line}>{line}</div>)}</div></div>
+            <div className="row-sm small"><Phone size={15} className="muted" /><a href={COMPANY_INFO.phoneHref}>{COMPANY_INFO.phone}</a></div>
+            <div className="row-sm small"><Mail size={15} className="muted" /><a href={`mailto:${COMPANY_INFO.email}`}>{COMPANY_INFO.email}</a></div>
+          </div></Card>
+          <Card pad><div className="stack-sm">
+            <h4>Connect</h4>
+            <div className="row wrap">{COMPANY_INFO.socials.map((s) => <a key={s.label} className="btn btn-secondary btn-sm" href={s.url} target="_blank" rel="noreferrer noopener">{s.label}<ArrowUpRight size={12} /></a>)}</div>
+          </div></Card>
+        </div>
+      </div>
+    </div></div>
+  );
+}

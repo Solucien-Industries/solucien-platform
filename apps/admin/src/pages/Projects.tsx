@@ -35,6 +35,16 @@ function ProjectDetail({ id, onClose }: { id: string; onClose: () => void }) {
       {p.job?.errorMessage && <Alert tone="danger" title={p.job.errorCode ?? 'Provisioning error'}>{p.job.errorMessage}</Alert>}
       <div><h4 style={{ marginBottom: 8 }}>Provisioning attempts</h4>{p.history.map((j) => <div key={j.id} className="row-between small" style={{ padding: '6px 0', borderTop: '1px solid var(--border)' }}><span><StatusBadge status={j.status} /> · attempt {j.attempts}</span><span className="muted">{relativeTime(j.updatedAt)}</span></div>)}</div>
       <div><h4 style={{ marginBottom: 8 }}>Customer configuration</h4>
+        {p.grants?.length > 0 && <div className="stack-sm" style={{ marginBottom: 12 }}>
+          {p.grants.map((g) => (
+            <div key={g.id} className="row-between small" style={{ padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius)', background: 'var(--surface-2)' }}>
+              <div><div className="strong">Grant · expires {formatDate(g.expiresAt, true)}</div><div className="muted">{g.reason}</div></div>
+              {can('project.grant_access') && <Button size="sm" variant="danger-outline" onClick={async () => {
+                try { await api.revokeAccessGrant(p.id, g.id); toast.success('Access grant revoked'); reload(); } catch (e) { toast.error('Could not revoke', errMsg(e)); }
+              }}>Revoke</Button>}
+            </div>
+          ))}
+        </div>}
         {p.config ? <><Alert tone="warning" title="Private data — this view is audited"><div className="json" style={{ marginTop: 8 }}>{JSON.stringify(p.config, null, 2)}</div></Alert></> :
           <div className="stack-sm"><div className="row-sm muted"><LockKeyhole size={15} />Hidden. Time-limited access requires a documented reason.</div>
             {can('project.grant_access') && <div className="stack-sm"><TextAreaField label="Reason (ticket reference and purpose)" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /><div className="row"><div style={{ width: 160 }}><SelectField label="Duration" value={hours} onChange={(e) => setHours(e.target.value)}>{['1', '2', '4', '8', '24'].map((h) => <option key={h} value={h}>{h} hour{h === '1' ? '' : 's'}</option>)}</SelectField></div><Button variant="primary" style={{ alignSelf: 'end' }} loading={busy} disabled={reason.trim().length < 10} onClick={grant}>Grant myself access</Button></div></div>}</div>}</div>

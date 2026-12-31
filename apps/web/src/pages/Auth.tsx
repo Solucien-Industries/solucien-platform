@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { passwordProblem } from '@solucien/auth';
-import { useAuth } from '@solucien/auth/react';
-import { Alert, Button, Card, TextField } from '@solucien/ui';
+import { MfaRequiredError, useAuth } from '@solucien/auth/react';
+import { Alert, Button, Card, TextField, useI18n } from '@solucien/ui';
 import { api, errMsg, fieldErrors } from '../api';
 import { usePlatform } from '../platform';
 
@@ -18,10 +18,27 @@ function SocialButtons() {
 }
 
 export function LoginPage() {
-  const { user, login } = useAuth(); const nav = useNavigate(); const loc = useLocation(); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const { user, login, completeMfa } = useAuth(); const { t } = useI18n(); const nav = useNavigate(); const loc = useLocation();
+  const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<string | null>(null); const [mfaCode, setMfaCode] = useState('');
   const from = (loc.state as { from?: string } | null)?.from ?? '/';
   if (user) return <Navigate to={from} replace />;
-  const submit = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setError(null); try { await login(email, password); nav(from, { replace: true }); } catch (err) { setError(errMsg(err)); } finally { setBusy(false); } };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setError(null);
+    try { await login(email, password); nav(from, { replace: true }); }
+    catch (err) { if (err instanceof MfaRequiredError) setMfaChallenge(err.challengeToken); else setError(errMsg(err)); }
+    finally { setBusy(false); }
+  };
+  const submitMfa = async (e: FormEvent) => {
+    e.preventDefault(); if (!mfaChallenge) return; setBusy(true); setError(null);
+    try { await completeMfa(mfaChallenge, mfaCode); nav(from, { replace: true }); } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
+  };
+  if (mfaChallenge) {
+    return <Shell title={t('mfa.title')} subtitle={t('mfa.subtitle')}><form className="stack" onSubmit={submitMfa}>{error && <Alert tone="danger">{error}</Alert>}
+      <TextField label="Verification or recovery code" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} placeholder="123456" autoFocus required />
+      <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={mfaCode.trim().length < 6}>{t('mfa.verify')}</Button>
+      <Button variant="ghost" block onClick={() => { setMfaChallenge(null); setMfaCode(''); setError(null); }}>Back</Button></form></Shell>;
+  }
   return <Shell title="Welcome back" subtitle="Sign in to manage your projects."><SocialButtons /><form className="stack" onSubmit={submit}>{error && <Alert tone="danger">{error}</Alert>}
     <TextField label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /><TextField label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
     <div className="right small"><Link to="/forgot-password">Forgot password?</Link></div><Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!email || !password}>Sign in</Button></form>
@@ -29,14 +46,16 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
-  const { user, register } = useAuth(); const nav = useNavigate(); const loc = useLocation(); const [f, setF] = useState({ name: '', email: '', password: '' }); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [fe, setFe] = useState<Record<string, string>>({});
+  const { user, register } = useAuth(); const nav = useNavigate(); const loc = useLocation(); const [sp] = useSearchParams();
+  const [f, setF] = useState({ name: '', email: '', password: '', referralCode: sp.get('ref') ?? '' }); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [fe, setFe] = useState<Record<string, string>>({});
   const from = (loc.state as { from?: string } | null)?.from ?? '/';
   if (user) return <Navigate to={from} replace />;
   const pwProblem = f.password ? passwordProblem(f.password) : null;
-  const submit = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setError(null); setFe({}); try { await register(f); nav(from, { replace: true }); } catch (err) { setError(errMsg(err)); setFe(fieldErrors(err)); } finally { setBusy(false); } };
+  const submit = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setError(null); setFe({}); try { await register({ name: f.name, email: f.email, password: f.password, referralCode: f.referralCode.trim() || undefined }); nav(from, { replace: true }); } catch (err) { setError(errMsg(err)); setFe(fieldErrors(err)); } finally { setBusy(false); } };
   return <Shell title="Create your account" subtitle="Start your first project in minutes."><SocialButtons /><form className="stack" onSubmit={submit}>{error && <Alert tone="danger">{error}</Alert>}
     <TextField label="Full name" autoComplete="name" value={f.name} error={fe.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /><TextField label="Work email" type="email" autoComplete="email" value={f.email} error={fe.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
     <TextField label="Password" type="password" autoComplete="new-password" value={f.password} error={fe.password ?? pwProblem} help="At least 10 characters with a letter and a number." onChange={(e) => setF({ ...f, password: e.target.value })} required />
+    <TextField label="Referral code (optional)" value={f.referralCode} onChange={(e) => setF({ ...f, referralCode: e.target.value.toUpperCase() })} placeholder="SOL-XXXXXX" />
     <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!f.name || !f.email || !!pwProblem || !f.password}>Create account</Button></form>
     <p className="small muted" style={{ textAlign: 'center' }}>Already registered? <Link to="/login" state={loc.state}>Sign in</Link></p></Shell>;
 }

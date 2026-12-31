@@ -60,8 +60,17 @@ export class ApiClient {
 
   // ----- public config & auth -----
   publicConfig() { return this.get<PublicConfig>('/config/public'); }
-  async login(email: string, password: string) { const r = await this.send<T.AuthResult>('POST', '/auth/login', { email, password }); this.setToken(r.token); return r; }
-  async register(i: { name: string; email: string; password: string }) { const r = await this.send<T.AuthResult>('POST', '/auth/register', i); this.setToken(r.token); return r; }
+  async login(email: string, password: string): Promise<T.AuthResult | T.MfaChallengeResult> {
+    const r = await this.send<T.AuthResult | T.MfaChallengeResult>('POST', '/auth/login', { email, password });
+    if (!('mfaRequired' in r && r.mfaRequired)) this.setToken(r.token);
+    return r;
+  }
+  async verifyMfa(challengeToken: string, code: string) {
+    const r = await this.send<T.AuthResult>('POST', '/auth/mfa/verify', { challengeToken, code });
+    this.setToken(r.token);
+    return r;
+  }
+  async register(i: { name: string; email: string; password: string; referralCode?: string }) { const r = await this.send<T.AuthResult>('POST', '/auth/register', i); this.setToken(r.token); return r; }
   async exchangeOAuthCode(code: string) { const r = await this.send<T.AuthResult>('POST', '/auth/oauth/exchange', { code }); this.setToken(r.token); return r; }
   logout() { return this.send<{ ok: true }>('POST', '/auth/logout'); }
   me() { return this.get<T.SessionUser>('/auth/me'); }
@@ -73,6 +82,13 @@ export class ApiClient {
   changePassword(currentPassword: string, newPassword: string) { return this.send<{ ok: true }>('POST', '/auth/change-password', { currentPassword, newPassword }); }
   sessions() { return this.get<T.SessionInfo[]>('/auth/sessions'); }
   revokeSession(id: string) { return this.send<{ ok: true }>('DELETE', `/auth/sessions/${id}`); }
+  mfaStatus() { return this.get<T.MfaStatus>('/auth/mfa'); }
+  mfaSetup() { return this.send<T.MfaSetupResult>('POST', '/auth/mfa/setup'); }
+  mfaEnable(code: string) { return this.send<{ enabled: boolean; recoveryCodes: string[] }>('POST', '/auth/mfa/enable', { code }); }
+  mfaDisable(body: { password?: string; code?: string }) { return this.send<{ enabled: boolean }>('POST', '/auth/mfa/disable', body); }
+  setLocale(locale: 'en' | 'af') { return this.send<{ locale: 'en' | 'af' }>('PATCH', '/auth/me/locale', { locale }); }
+  exportAccountData() { return this.get<Record<string, unknown>>('/auth/me/export'); }
+  deleteAccount(body: { confirm: 'DELETE'; password?: string }) { return this.send<{ ok: true; deletedAt: string }>('POST', '/auth/me/delete', body); }
 
   // ----- catalogue (customer) -----
   catalogue(q: T.CatalogueQuery) { return this.list<T.TemplateCard>('/templates', q as Q); }
@@ -91,11 +107,51 @@ export class ApiClient {
   removeMember(id: string, userId: string) { return this.send<T.Project>('DELETE', `/projects/${id}/members/${userId}`); }
   archiveProject(id: string, confirmName: string) { return this.send<{ ok: true }>('POST', `/projects/${id}/archive`, { confirmName }); }
   transferProject(id: string, email: string, confirmName: string) { return this.send<{ ok: true }>('POST', `/projects/${id}/transfer`, { email, confirmName }); }
+  projectUpgrades(id: string) { return this.get<T.AvailableUpgradeInfo>(`/projects/${id}/upgrades`); }
+  openUpgradePr(id: string) { return this.send<T.ProjectUpgradeDto>('POST', `/projects/${id}/upgrades`); }
+  deployLinks(id: string) { return this.get<T.DeployLinkDto[]>(`/projects/${id}/deploy-links`); }
+  updateProjectChecklist(id: string, key: 'cloned' | 'env' | 'team' | 'deployed' | 'verified', done: boolean) { return this.send<T.Project>('PATCH', `/projects/${id}/checklist`, { key, done }); }
 
-  // ----- notifications -----
+  // ----- notifications & push -----
   notifications() { return this.get<{ items: T.NotificationDto[]; unread: number }>('/notifications'); }
   markRead(id: string) { return this.send<{ ok: true }>('POST', `/notifications/${id}/read`); }
   markAllRead() { return this.send<{ ok: true }>('POST', '/notifications/read-all'); }
+  vapidKey() { return this.get<{ publicKey: string | null; configured: boolean }>('/notifications/push/vapid-key'); }
+  pushSubscribe(sub: { endpoint: string; keys: { p256dh: string; auth: string } }) { return this.send<{ ok: true }>('POST', '/notifications/push/subscribe', sub); }
+  pushUnsubscribe(endpoint: string) { return this.send<{ ok: true }>('DELETE', '/notifications/push/subscribe', { endpoint }); }
+
+  // ----- growth, support, plans, teams, developer -----
+  trackEvent(body: { eventType: 'template.view' | 'checkout.start' | 'demo.open'; templateId?: string; sessionKey?: string }) { return this.send<{ ok: true }>('POST', '/analytics/event', body); }
+  templateReviews(slug: string) { return this.get<T.TemplateReviewsSummary>(`/templates/${slug}/reviews`); }
+  saveTemplateReview(slug: string, body: { rating: number; title?: string; body?: string }) { return this.send<T.PublicReviewDto>('POST', `/templates/${slug}/reviews`, body); }
+  favorites() { return this.get<string[]>('/favorites'); }
+  toggleFavorite(slug: string) { return this.send<{ favorited: boolean }>('POST', `/templates/${slug}/favorite`); }
+  submitLead(body: { templateId?: string; name: string; email: string; company?: string; phone?: string; message?: string }) { return this.send<{ id: string; status: string }>('POST', '/leads', body); }
+  referralsMe() { return this.get<T.ReferralSummary>('/referrals/me'); }
+  plans() { return this.get<T.SubscriptionPlanDto[]>('/plans'); }
+  subscriptions() { return this.get<T.SubscriptionDto[]>('/subscriptions'); }
+  subscribe(body: { planId: string; teamId?: string; seatCount?: number }) { return this.send<T.SubscriptionDto>('POST', '/subscriptions', body); }
+  cancelSubscription(id: string) { return this.send<T.SubscriptionDto>('POST', `/subscriptions/${id}/cancel`); }
+  teams() { return this.get<T.TeamDto[]>('/teams'); }
+  createTeam(name: string) { return this.send<T.TeamDto>('POST', '/teams', { name }); }
+  team(id: string) { return this.get<T.TeamDto>(`/teams/${id}`); }
+  addTeamMember(id: string, email: string, role: 'admin' | 'member') { return this.send<{ ok: true }>('POST', `/teams/${id}/members`, { email, role }); }
+  removeTeamMember(id: string, userId: string) { return this.send<{ ok: true }>('DELETE', `/teams/${id}/members/${userId}`); }
+  helpArticles() { return this.get<T.HelpArticleDto[]>('/help/articles'); }
+  myTickets() { return this.get<T.SupportTicketDto[]>('/support/tickets'); }
+  createTicket(body: { subject: string; category?: string; priority?: 'low' | 'normal' | 'high'; message: string }) { return this.send<T.SupportTicketDto>('POST', '/support/tickets', body); }
+  ticket(id: string) { return this.get<T.SupportTicketDto>(`/support/tickets/${id}`); }
+  replyTicket(id: string, body: string) { return this.send<{ ok: true }>('POST', `/support/tickets/${id}/messages`, { body }); }
+  announcements() { return this.get<T.AnnouncementDto[]>('/announcements'); }
+  dismissAnnouncement(id: string) { return this.send<{ ok: true }>('POST', `/announcements/${id}/dismiss`); }
+  apiKeys() { return this.get<T.ApiKeyDto[]>('/account/api-keys'); }
+  createApiKey(body: { name: string; scopes: string[] }) { return this.send<T.CreatedApiKey>('POST', '/account/api-keys', body); }
+  revokeApiKey(id: string) { return this.send<{ ok: true }>('DELETE', `/account/api-keys/${id}`); }
+  webhooks() { return this.get<T.OutboundWebhookDto[]>('/account/webhooks'); }
+  createWebhook(body: { url: string; events: string[] }) { return this.send<T.OutboundWebhookDto & { secret: string }>('POST', '/account/webhooks', body); }
+  deleteWebhook(id: string) { return this.send<{ ok: true }>('DELETE', `/account/webhooks/${id}`); }
+  webhookDeliveries(id: string) { return this.get<T.WebhookDeliveryDto[]>(`/account/webhooks/${id}/deliveries`); }
+  testWebhook(id: string) { return this.send<{ ok: true }>('POST', `/account/webhooks/${id}/test`); }
 
   // ----- payments (customer) -----
   paymentBalance() { return this.get<Array<{ currency: string; balanceMinor: number }>>('/payments/balance'); }
@@ -136,7 +192,7 @@ export class ApiClient {
   removeSource(id: string) { return this.send<{ ok: true }>('DELETE', `/admin/sources/${id}`); }
   githubConnection() { return this.get<T.GithubConnection>('/admin/github/connection'); }
   testGithub() { return this.send<T.GithubConnection>('POST', '/admin/github/connection/test'); }
-  saveGithubSecrets(body: { appId: string; installationId: string; privateKey: string }) { return this.send<T.GithubConnection>('PUT', '/admin/github/secrets', body); }
+  saveGithubSecrets(body: { appId: string; installationId: string; sourceInstallationId?: string; privateKey: string }) { return this.send<T.GithubConnection>('PUT', '/admin/github/secrets', body); }
   orgRepositories() { return this.get<{ org: string; mode: 'sandbox' | 'live'; repositories: Array<{ name: string; description: string; private: boolean; isTemplate: boolean; language: string | null; url: string; approved: boolean }> }>('/admin/github/repositories'); }
   releases(sourceId: string) { return this.get<T.ReleaseInfo[]>('/admin/github/releases', { sourceId }); }
 
@@ -147,7 +203,8 @@ export class ApiClient {
   cancelJob(id: string) { return this.send<T.ProvisioningJob>('POST', `/admin/provisioning/${id}/cancel`); }
   adminProjects(q?: { q?: string; status?: string; page?: number }) { return this.list<T.Project>('/admin/projects', q); }
   adminProject(id: string) { return this.get<T.Project & { history: T.ProvisioningJob[]; grants: Array<{ id: string; grantedTo: string; reason: string; expiresAt: string }> }>(`/admin/projects/${id}`); }
-  grantAccess(id: string, body: { reason: string; hours: number }) { return this.send<{ expiresAt: string }>('POST', `/admin/projects/${id}/access-grants`, body); }
+  grantAccess(id: string, body: { reason: string; hours: number }) { return this.send<{ id?: string; expiresAt: string }>('POST', `/admin/projects/${id}/access-grants`, body); }
+  revokeAccessGrant(projectId: string, grantId: string) { return this.send<{ ok: true }>('DELETE', `/admin/projects/${projectId}/access-grants/${grantId}`); }
 
   adminTransactions(q?: { status?: string; q?: string; page?: number }) { return this.list<T.TransactionDto>('/admin/transactions', q); }
   refund(id: string, body: { amountMinor: number; reason: string }) { return this.send<T.TransactionDto>('POST', `/admin/transactions/${id}/refund`, body); }
@@ -156,6 +213,20 @@ export class ApiClient {
   savePromotion(body: Partial<T.PromotionDto> & { code: string }, id?: string) { return id ? this.send<T.PromotionDto>('PATCH', `/admin/promotions/${id}`, body) : this.send<T.PromotionDto>('POST', '/admin/promotions', body); }
   vouchers() { return this.get<T.VoucherDto[]>('/admin/vouchers'); }
   createVoucher(body: { code?: string; kind: 'gift' | 'credit'; currency: string; amountMinor: number; ownerEmail?: string; expiresAt?: string | null }) { return this.send<T.VoucherDto>('POST', '/admin/vouchers', body); }
+  funnelAnalytics() { return this.get<T.FunnelAnalytics>('/admin/analytics/funnel'); }
+  monitoring() { return this.get<T.MonitoringStats>('/admin/monitoring'); }
+  adminLeads(status?: string) { return this.get<T.SalesLeadDto[]>('/admin/leads', { status }); }
+  updateLead(id: string, body: Partial<Pick<T.SalesLeadDto, 'status' | 'quotedAmountMinor' | 'currency' | 'followUpAt' | 'notes'>>) { return this.send<T.SalesLeadDto>('PATCH', `/admin/leads/${id}`, body); }
+  adminTickets(q?: { status?: string; page?: number }) { return this.list<T.SupportTicketDto>('/admin/support/tickets', q); }
+  updateAdminTicket(id: string, body: { status?: string; priority?: string }) { return this.send<T.SupportTicketDto>('PATCH', `/admin/support/tickets/${id}`, body); }
+  adminHelpArticles() { return this.get<T.HelpArticleDto[]>('/admin/help/articles'); }
+  createHelpArticle(body: { title: string; category: string; body: string; published?: boolean; sortOrder?: number }) { return this.send<T.HelpArticleDto>('POST', '/admin/help/articles', body); }
+  updateHelpArticle(id: string, body: Partial<{ title: string; category: string; body: string; published: boolean; sortOrder: number }>) { return this.send<T.HelpArticleDto>('PATCH', `/admin/help/articles/${id}`, body); }
+  deleteHelpArticle(id: string) { return this.send<{ ok: true }>('DELETE', `/admin/help/articles/${id}`); }
+  adminAnnouncements() { return this.get<T.AnnouncementDto[]>('/admin/announcements'); }
+  createAnnouncement(body: { title: string; body: string; tone: 'info' | 'success' | 'warning'; audience: 'all' | 'customers' | 'staff'; active?: boolean }) { return this.send<T.AnnouncementDto>('POST', '/admin/announcements', body); }
+  deleteAnnouncement(id: string) { return this.send<{ ok: true }>('DELETE', `/admin/announcements/${id}`); }
+  adminSubscriptions() { return this.get<Array<T.SubscriptionDto & { userEmail?: string }>>('/admin/subscriptions'); }
 }
 
 export interface AdminConfig {

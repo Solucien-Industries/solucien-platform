@@ -21,6 +21,31 @@ export async function bootstrap(c: AppContext) {
     c.log.info({ email }, 'bootstrap super admin ensured');
   }
   if (env.SEED_DEMO_DATA && !c.settings.get('demoSeeded', false)) { await seedDemo(c); c.settings.set('demoSeeded', true, null); c.log.info('demo data seeded'); }
+  if (env.SEED_DEMO_DATA && !c.settings.get('solucienOrgReposSeeded', false)) { seedOrgRepos(c); c.settings.set('solucienOrgReposSeeded', true, null); c.log.info('Solucien-Industries repositories seeded'); }
+  if (!c.settings.get('growthSeeded', false)) { seedGrowthDefaults(c); c.settings.set('growthSeeded', true, null); c.log.info('plans, help articles, and announcements seeded'); }
+}
+
+export function seedGrowthDefaults(c: AppContext) {
+  const ts = now();
+  const plans = [
+    { id: 'pln_solo_monthly', slug: 'solo-all-access', name: 'Solo All-Access', description: 'Unlimited projects across every free and paid template, version upgrade PRs, and email support.', currency: 'ZAR', priceMinor: 49900, interval: 'month', includedSeats: 1, seatPriceMinor: 0 },
+    { id: 'pln_team_monthly', slug: 'team-workspace', name: 'Team Workspace', description: 'Shared workspace for up to 5 seats with full catalogue access, role management, and priority support.', currency: 'ZAR', priceMinor: 149900, interval: 'month', includedSeats: 5, seatPriceMinor: 24900 },
+  ];
+  for (const p of plans) {
+    c.db.prepare('INSERT OR IGNORE INTO subscription_plans (id, slug, name, description, currency, price_minor, interval, included_seats, seat_price_minor, active, created_at) VALUES (?,?,?,?,?,?,?,?,?,1,?)')
+      .run(p.id, p.slug, p.name, p.description, p.currency, p.priceMinor, p.interval, p.includedSeats, p.seatPriceMinor, ts);
+  }
+  const articles = [
+    { id: 'hlp_getting_started', slug: 'getting-started', title: 'Getting started with your first project', category: 'Getting started', sort: 1, body: 'Choose a template from the marketplace, configure your project name and optional GitHub username, and launch. Provisioning pins your private repository to the exact template commit so upstream changes never break your build.' },
+    { id: 'hlp_upgrades', slug: 'upgrading-templates', title: 'How template upgrades work', category: 'Repositories', sort: 2, body: 'When a newer version of a template is published, open your project workspace to inspect the changelog and breaking changes. Click "Open upgrade PR" to create an isolated branch and pull request without overwriting your work.' },
+    { id: 'hlp_popia', slug: 'popia-data-export-deletion', title: 'POPIA data export and account deletion', category: 'Privacy & Billing', sort: 3, body: 'Open Account & security at any time to download a complete JSON export of your profile, projects, orders, reviews, and support history, or permanently delete and anonymise your account in line with South African POPIA requirements.' },
+  ];
+  for (const a of articles) {
+    c.db.prepare('INSERT OR IGNORE INTO help_articles (id, slug, title, category, body, published, sort_order, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?,?)')
+      .run(a.id, a.slug, a.title, a.category, a.body, a.sort, ts, ts);
+  }
+  c.db.prepare('INSERT OR IGNORE INTO announcements (id, title, body, tone, audience, active, created_at) VALUES (?,?,?,?,?,1,?)')
+    .run('ann_welcome_launch', 'New in Solucien', 'Two-factor sign-in, POPIA data export, template upgrade PRs, South African payment adapters (PayFast, Ozow, Yoco), and Afrikaans support are now available.', 'info', 'customers', ts);
 }
 
 const CHECKS_OK = { ci: 'passed', security: 'passed', dependencies: 'passed', docs: 'passed', license: 'passed' };
@@ -120,4 +145,278 @@ async function seedDemo(c: AppContext) {
     config: { businessName: 'Brooks Consulting', primaryColor: '#1F4FD8' }, idempotencyKey: 'seed-demo-project', createdAt: now(), updatedAt: now(), lastActivityAt: now() });
   const stages = ['validate', 'repository', 'template', 'configuration', 'finalize'].map((k, i) => ({ key: k, label: ['Validating request', 'Creating repository', 'Copying pinned template', 'Applying configuration', 'Finalising project'][i], status: 'done' }));
   t.jobs.insert({ id: `job_${pid.slice(4)}`, projectId: pid, status: 'succeeded', stage: 'finalize', stages, attempts: 1, cancelRequested: false, createdAt: now(), updatedAt: now(), startedAt: now(), finishedAt: now() });
+}
+
+interface OrgRepoSeed {
+  name: string;
+  repo: string;
+  commitSha: string;
+  defaultBranch: string;
+  featured?: boolean;
+  category: string;
+  productType: 'website' | 'web_app' | 'mobile_app' | 'system' | 'api' | 'other';
+  thumbnailStyle: 'website' | 'web_app' | 'mobile_app' | 'system' | 'api' | 'dashboard' | 'ecommerce';
+  accent: string;
+  industry: string;
+  complexity: 'starter' | 'standard' | 'advanced';
+  summary: string;
+  description: string;
+  platforms: string[];
+  technologies: string[];
+  tags: string[];
+  features: string[];
+  screens: string[];
+  requirements: string[];
+  limitations: string;
+  demoUrl?: string | null;
+  releaseNotes: string;
+  compatibility: string;
+  pushedAt: string;
+}
+
+const ORG_REPOS: OrgRepoSeed[] = [
+  {
+    name: 'Solucien Platform',
+    repo: 'solucien-platform',
+    commitSha: '6a0a1e2c8cbdd1e2bcddcc8b242a6934cf6d2de8',
+    defaultBranch: 'main',
+    featured: true,
+    category: 'SaaS',
+    productType: 'system',
+    thumbnailStyle: 'web_app',
+    accent: '#991B1B',
+    industry: 'Software',
+    complexity: 'advanced',
+    summary: 'Full-stack TypeScript monorepo with Template Marketplace, Admin Panel, and Fastify REST API.',
+    description: 'The flagship Solucien Industries web platform: a React + Vite customer marketplace, a role-based Admin Panel, and a hardened Fastify + SQLite API with OpenAPI docs, server-side payments, promotions, audit logging, and idempotent GitHub provisioning. Optional modules can be toggled at runtime without code changes.',
+    platforms: ['Web', 'Server'],
+    technologies: ['TypeScript', 'React', 'Vite', 'Fastify', 'SQLite'],
+    tags: ['solucien', 'monorepo', 'marketplace', 'admin', 'fastify', 'rbac'],
+    features: ['Template marketplace', 'Role-based admin panel', 'Hardened Fastify API', 'Signed payment webhooks', 'Idempotent provisioning'],
+    screens: ['Marketplace', 'Template detail', 'My projects', 'Billing', 'Admin dashboard', 'Templates editor', 'Audit log'],
+    requirements: ['Node.js 22+', 'Git'],
+    limitations: 'Single-node SQLite database by default; PostgreSQL recommended for horizontal scaling.',
+    releaseNotes: 'Pinned to main with backend security hardening, 20 additive DB indexes, gzip compression, /metrics, and enriched OpenAPI schemas.',
+    compatibility: 'Node.js 22+',
+    pushedAt: '2026-12-31T12:34:49Z',
+  },
+  {
+    name: "God's Eye View",
+    repo: 'gods-eye-view',
+    commitSha: '591f299d11f38a612629a274463196d57ae3862e',
+    defaultBranch: 'main',
+    featured: true,
+    category: 'Dashboards',
+    productType: 'web_app',
+    thumbnailStyle: 'dashboard',
+    accent: '#0F766E',
+    industry: 'Geospatial',
+    complexity: 'advanced',
+    summary: 'Live open-source spatial intelligence viewer rendered on a photorealistic 3D globe in the browser.',
+    description: 'A browser-based spatial intelligence application combining open-source real-time feeds on a photorealistic 3D globe. Maintained in the Solucien-Industries GitHub organisation as a fork of upstream bilawalsidhu/gods-eye-view.',
+    platforms: ['Web'],
+    technologies: ['JavaScript', '3D Globe', 'Geospatial'],
+    tags: ['geospatial', 'globe', 'maps', 'spatial', 'monitoring'],
+    features: ['Photorealistic 3D globe', 'Live open-source feeds', 'Browser-native viewing'],
+    screens: ['Globe viewer', 'Layer controls', 'Feed inspector'],
+    requirements: ['Modern WebGL-capable browser'],
+    limitations: 'Upstream fork of bilawalsidhu/gods-eye-view; review the repository license before commercial redistribution.',
+    demoUrl: 'https://maptheworld.ai/',
+    releaseNotes: 'Pinned to the latest commit on Solucien-Industries/gods-eye-view (main).',
+    compatibility: 'Modern browsers (WebGL)',
+    pushedAt: '2026-10-10T03:59:46Z',
+  },
+  {
+    name: 'Security Audit Skill',
+    repo: 'security-audit-skill',
+    commitSha: 'c1c8a8c1471069fb0e188eeaff69b8e8db6564a8',
+    defaultBranch: 'main',
+    category: 'Business systems',
+    productType: 'other',
+    thumbnailStyle: 'api',
+    accent: '#1E293B',
+    industry: 'Security',
+    complexity: 'standard',
+    summary: 'Multi-phase security audit workflow producing independently verified, machine-readable findings.',
+    description: 'A structured workflow for running multi-phase security audits with independently verified, machine-readable findings. Maintained in the Solucien-Industries GitHub organisation as an MIT-licensed fork of upstream cloudflare/security-audit-skill.',
+    platforms: ['CLI', 'Server'],
+    technologies: ['JavaScript', 'Security', 'JSON'],
+    tags: ['security', 'audit', 'verification', 'compliance'],
+    features: ['Multi-phase audit workflow', 'Independent finding verification', 'Machine-readable output'],
+    screens: ['Audit report output'],
+    requirements: ['Node.js 20+'],
+    limitations: 'Upstream fork of cloudflare/security-audit-skill (MIT License).',
+    releaseNotes: 'Pinned to the latest commit on Solucien-Industries/security-audit-skill (main).',
+    compatibility: 'Cross-platform CLI',
+    pushedAt: '2026-09-14T19:29:02Z',
+  },
+  {
+    name: 'Quick Push',
+    repo: 'quick-push',
+    commitSha: '763fe5651a1250c1dfd251bba0d1d781615b03ed',
+    defaultBranch: 'main',
+    category: 'Mobile applications',
+    productType: 'mobile_app',
+    thumbnailStyle: 'mobile_app',
+    accent: '#2563EB',
+    industry: 'Developer tools',
+    complexity: 'starter',
+    summary: 'Lightweight macOS menu bar utility for quickly testing Expo push notifications.',
+    description: 'A compact native macOS menu bar utility built with Swift for sending and testing Expo push notifications during mobile development. Maintained in the Solucien-Industries GitHub organisation as an MIT-licensed fork of upstream Code-with-Beto/quick-push.',
+    platforms: ['macOS'],
+    technologies: ['Swift', 'Expo', 'Push Notifications'],
+    tags: ['expo', 'push', 'macos', 'swift', 'notifications'],
+    features: ['Menu bar quick access', 'Expo push payload testing', 'Native macOS experience'],
+    screens: ['Menu bar popover', 'Notification composer'],
+    requirements: ['macOS', 'Xcode (to build from source)'],
+    limitations: 'macOS only. Upstream fork of Code-with-Beto/quick-push (MIT License).',
+    demoUrl: 'https://apps.apple.com/us/app/quickpush-tool/id6758917536',
+    releaseNotes: 'Pinned to the latest commit on Solucien-Industries/quick-push (main).',
+    compatibility: 'macOS',
+    pushedAt: '2026-02-20T17:31:46Z',
+  },
+  {
+    name: 'Ghidra',
+    repo: 'ghidra',
+    commitSha: '01a4e54c75ffd82602d5050c7b2aa1fd3c7db5cf',
+    defaultBranch: 'master',
+    category: 'Business systems',
+    productType: 'system',
+    thumbnailStyle: 'system',
+    accent: '#B91C1C',
+    industry: 'Security',
+    complexity: 'advanced',
+    summary: 'Software reverse engineering (SRE) framework for binary analysis, disassembly, and decompilation.',
+    description: 'A comprehensive software reverse engineering suite covering disassembly, assembly, decompilation, graphing, and scripting across multiple architectures. Maintained in the Solucien-Industries GitHub organisation as an Apache-2.0 fork of upstream NationalSecurityAgency/ghidra.',
+    platforms: ['Desktop', 'Linux', 'macOS', 'Windows'],
+    technologies: ['Java', 'Reverse Engineering', 'Decompiler'],
+    tags: ['ghidra', 'security', 'reverse-engineering', 'binary', 'analysis'],
+    features: ['Disassembler & decompiler', 'Multi-architecture support', 'Collaborative analysis', 'Extensible scripting'],
+    screens: ['Project manager', 'Code browser', 'Decompiler view'],
+    requirements: ['JDK 17+'],
+    limitations: 'Upstream fork of NationalSecurityAgency/ghidra (Apache-2.0 License). Large repository.',
+    demoUrl: 'https://www.nsa.gov/ghidra',
+    releaseNotes: 'Pinned to the latest commit on Solucien-Industries/ghidra (master).',
+    compatibility: 'Windows, macOS, Linux (JDK 17+)',
+    pushedAt: '2026-06-10T13:59:46Z',
+  },
+  {
+    name: 'Erlang/OTP',
+    repo: 'otp',
+    commitSha: 'f58ce1fc2b8fd9bf22801463fe657ada3cd1c81a',
+    defaultBranch: 'master',
+    category: 'Business systems',
+    productType: 'api',
+    thumbnailStyle: 'api',
+    accent: '#7C2D12',
+    industry: 'Infrastructure',
+    complexity: 'advanced',
+    summary: 'Erlang/OTP runtime and standard libraries for concurrent, fault-tolerant distributed systems.',
+    description: 'The Erlang/OTP platform and standard library ecosystem for building scalable, fault-tolerant, soft real-time systems. Maintained in the Solucien-Industries GitHub organisation as an Apache-2.0 fork of upstream erlang/otp.',
+    platforms: ['Server', 'Linux'],
+    technologies: ['Erlang', 'OTP', 'Distributed Systems'],
+    tags: ['erlang', 'otp', 'distributed', 'concurrency', 'runtime'],
+    features: ['Actor-model concurrency', 'Supervision trees', 'Hot code loading', 'Standard OTP libraries'],
+    screens: ['Runtime & shell'],
+    requirements: ['Build toolchain (C compiler, make, autoconf)'],
+    limitations: 'Upstream fork of erlang/otp (Apache-2.0 License). Large repository.',
+    demoUrl: 'http://erlang.org',
+    releaseNotes: 'Pinned to the latest commit on Solucien-Industries/otp (master).',
+    compatibility: 'Linux, macOS, Windows',
+    pushedAt: '2020-06-08T11:55:51Z',
+  },
+];
+
+export function seedOrgRepos(c: AppContext) {
+  const { t } = c;
+  const adminId = t.users.find({ role: 'super_admin' })?.id ?? null;
+  const editorId = t.users.find({ role: 'catalogue_editor' })?.id ?? adminId;
+  const reviewerId = t.users.find({ role: 'reviewer' })?.id ?? adminId;
+  const publisherId = t.users.find({ role: 'publisher' })?.id ?? adminId;
+  const publisherEmail = t.users.find({ role: 'publisher' })?.email ?? 'admin@solucien.test';
+  const editorEmail = t.users.find({ role: 'catalogue_editor' })?.email ?? 'editor@solucien.test';
+
+  for (const r of ORG_REPOS) {
+    const existingSrc = t.sources.find({ org: 'Solucien-Industries', repo: r.repo });
+    const sourceId = existingSrc?.id ?? newId('src');
+    if (!existingSrc) {
+      t.sources.insert({
+        id: sourceId,
+        org: 'Solucien-Industries',
+        repo: r.repo,
+        description: r.summary,
+        active: true,
+        createdBy: adminId,
+        createdAt: r.pushedAt,
+      });
+    }
+    const slug = r.repo;
+    if (t.templates.find({ slug })) continue;
+    const id = newId('tpl');
+    t.templates.insert({
+      id,
+      slug,
+      name: r.name,
+      summary: r.summary,
+      description: r.description,
+      category: r.category,
+      productType: r.productType,
+      industry: r.industry,
+      tags: r.tags,
+      platforms: r.platforms,
+      technologies: r.technologies,
+      features: r.features,
+      requirements: r.requirements,
+      screens: r.screens,
+      integrations: [],
+      limitations: r.limitations,
+      docsUrl: `https://github.com/Solucien-Industries/${r.repo}`,
+      demoUrl: r.demoUrl ?? null,
+      thumbnailAssetId: null,
+      thumbnailStyle: r.thumbnailStyle,
+      accent: r.accent,
+      screenshotAssetIds: [],
+      capabilities: caps(),
+      configFields: [cfgName, cfgColor],
+      requiredEnv: [],
+      externalServices: [],
+      access: 'free',
+      priceCents: 0,
+      currency: 'USD',
+      complexity: r.complexity,
+      status: 'published',
+      visibility: 'public',
+      featured: !!r.featured,
+      ownerId: editorId,
+      sourceId,
+      reviewNotes: '',
+      createdAt: r.pushedAt,
+      updatedAt: r.pushedAt,
+      publishedAt: r.pushedAt,
+    });
+    const vid = newId('ver');
+    t.versions.insert({
+      id: vid,
+      templateId: id,
+      version: '1.0.0',
+      refType: 'commit',
+      ref: r.commitSha,
+      commitSha: r.commitSha,
+      sourceOrg: 'Solucien-Industries',
+      sourceRepo: r.repo,
+      releaseNotes: r.releaseNotes,
+      compatibility: r.compatibility,
+      breakingChanges: '',
+      checks: CHECKS_OK,
+      status: 'published',
+      createdBy: editorId,
+      approvedBy: reviewerId,
+      createdAt: r.pushedAt,
+      approvedAt: r.pushedAt,
+      publishedAt: r.pushedAt,
+    });
+    t.templates.update(id, { currentVersionId: vid });
+    t.audit.insert({ id: newId('aud'), actorId: editorId, actorEmail: editorEmail, action: 'template.created', entityType: 'template', entityId: id, after: { name: r.name, source: `Solucien-Industries/${r.repo}` }, createdAt: r.pushedAt });
+    t.audit.insert({ id: newId('aud'), actorId: publisherId, actorEmail: publisherEmail, action: 'template.publish', entityType: 'template', entityId: id, after: { status: 'published', commitSha: r.commitSha }, createdAt: r.pushedAt });
+  }
 }

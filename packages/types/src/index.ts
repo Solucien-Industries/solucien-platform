@@ -9,8 +9,12 @@ export interface ApiErrorBody { error: { code: string; message: string; details?
 export interface SessionUser {
   id: string; email: string; name: string; role: string; status: 'active' | 'suspended';
   emailVerified: boolean; permissions: string[]; avatarUrl: string | null; createdAt: string;
+  mfaEnabled?: boolean; locale?: 'en' | 'af'; referralCode?: string | null;
 }
-export interface AuthResult { token: string; expiresAt: string; user: SessionUser }
+export interface AuthResult { token: string; expiresAt: string; user: SessionUser; mfaRequired?: false }
+export interface MfaChallengeResult { mfaRequired: true; challengeToken: string; user: { email: string; name: string } }
+export interface MfaStatus { enabled: boolean; enabledAt: string | null; recoveryCodesRemaining: number; requiredForStaff: boolean }
+export interface MfaSetupResult { secret: string; otpauthUri: string; issuer: string; account: string }
 export interface SessionInfo { id: string; userAgent: string | null; ip: string | null; createdAt: string; lastSeenAt: string; current: boolean }
 export interface AdminUser {
   id: string; email: string; name: string; role: string; status: string; emailVerifiedAt: string | null;
@@ -44,6 +48,7 @@ export interface TemplateCard {
   tags: string[]; platforms: string[]; technologies: string[]; features: string[];
   thumbnailAssetId: string | null; thumbnailStyle: string; accent: string; access: AccessModel; priceCents: number; currency: string;
   complexity: Complexity; version: string | null; publishedAt: string | null; featured: boolean;
+  sourceOrg?: string | null; sourceRepo?: string | null; docsUrl?: string | null;
 }
 export interface TemplateDetail extends TemplateCard {
   description: string; requirements: string[]; screens: string[]; integrations: IntegrationInfo[]; limitations: string;
@@ -58,8 +63,8 @@ export interface Facets {
   technologies: Array<{ value: string; count: number }>; features: Array<{ value: string; count: number }>;
   access: Array<{ value: string; count: number }>;
 }
-export interface MarketplaceHome { featured: TemplateCard[]; recent: TemplateCard[]; categories: Array<{ value: string; count: number }> }
-export interface CatalogueQuery { q?: string; category?: string; productType?: string; industry?: string; platform?: string; technology?: string; feature?: string; access?: string; sort?: 'relevance' | 'newest' | 'name'; page?: number; pageSize?: number }
+export interface MarketplaceHome { featured: TemplateCard[]; recent: TemplateCard[]; repositories?: TemplateCard[]; categories: Array<{ value: string; count: number }> }
+export interface CatalogueQuery { q?: string; category?: string; productType?: string; industry?: string; platform?: string; technology?: string; feature?: string; access?: string; sourceOrg?: string; sort?: 'relevance' | 'newest' | 'name'; page?: number; pageSize?: number }
 
 export interface ReadinessCheck { key: string; label: string; ok: boolean; detail?: string }
 export interface AdminTemplate extends TemplateDetail {
@@ -97,12 +102,24 @@ export interface ProvisioningJob {
 export interface Project {
   id: string; name: string; ownerId: string; ownerName?: string; ownerEmail?: string; templateId: string; templateName: string; templateSlug: string;
   templateVersionId: string; versionLabel: string; commitSha: string; status: ProjectStatus; repoUrl: string | null; repoFullName: string | null;
-  mode: 'sandbox' | 'live'; createdAt: string; updatedAt: string; lastActivityAt: string; myRole: 'owner' | 'editor' | 'viewer';
-  config?: Record<string, unknown>; configRedacted?: boolean; accent?: string; thumbnailStyle?: string;
+  mode: 'sandbox' | 'live'; githubUsername?: string | null; teamId?: string | null;
+  createdAt: string; updatedAt: string; lastActivityAt: string; myRole: 'owner' | 'editor' | 'viewer';
+  config?: Record<string, unknown>; configRedacted?: boolean; checklist?: Record<string, boolean>; accent?: string; thumbnailStyle?: string;
   job?: ProvisioningJob | null; members?: ProjectMember[];
 }
 export interface ProjectMember { userId: string; email: string; name: string; role: 'editor' | 'viewer'; addedAt: string }
-export interface CreateProjectInput { templateSlug: string; name: string; config?: Record<string, unknown> }
+export interface CreateProjectInput { templateSlug: string; name: string; githubUsername?: string; teamId?: string; config?: Record<string, unknown> }
+export interface ProjectUpgradeDto {
+  id: string; projectId: string; fromVersionId: string; toVersionId: string; toVersionLabel: string; toCommitSha: string;
+  branchName: string; prNumber: number | null; prUrl: string | null; status: 'pending' | 'pr_open' | 'failed';
+  errorMessage: string | null; createdAt: string; updatedAt: string;
+}
+export interface AvailableUpgradeInfo {
+  currentVersion: string;
+  latestVersion: { id: string; version: string; commitSha: string; releaseNotes: string; breakingChanges: string; publishedAt: string | null } | null;
+  upgrades: ProjectUpgradeDto[];
+}
+export interface DeployLinkDto { provider: 'vercel' | 'netlify' | 'render' | 'cloudflare'; label: string; description: string; url: string }
 
 // ---------- Notifications ----------
 export interface NotificationDto { id: string; type: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string }
@@ -147,3 +164,43 @@ export interface DashboardStats {
   topTemplates: Array<{ id: string; name: string; projects: number }>;
   repeatedFailures: Array<{ templateId: string; name: string; failures: number }>;
 }
+
+// ---------- Subscriptions & teams ----------
+export interface SubscriptionPlanDto { id: string; slug: string; name: string; description: string; currency: string; priceMinor: number; interval: 'month' | 'year'; includedSeats: number; seatPriceMinor: number; active: boolean }
+export interface SubscriptionDto { id: string; userId: string; teamId: string | null; planId: string; planName?: string; status: 'active' | 'cancelled' | 'past_due'; seatCount: number; currentPeriodStart: string; currentPeriodEnd: string; cancelAtPeriodEnd: boolean; createdAt: string }
+export interface TeamMemberDto { userId: string; email: string; name: string; role: 'owner' | 'admin' | 'member'; addedAt: string }
+export interface TeamDto { id: string; name: string; slug: string; ownerId: string; maxSeats: number; myRole: 'owner' | 'admin' | 'member'; memberCount: number; members?: TeamMemberDto[]; createdAt: string }
+
+// ---------- Funnel analytics & monitoring ----------
+export interface FunnelRow { templateId: string; name: string; slug: string; views: number; starts: number; ready: number; failed: number; startRate: number; completionRate: number }
+export interface FunnelAnalytics { totals: { views: number; starts: number; ready: number; failed: number; startRate: number; completionRate: number }; byTemplate: FunnelRow[] }
+export interface ErrorEventDto { id: string; level: string; code: string; message: string; route: string | null; method: string | null; statusCode: number | null; requestId: string | null; createdAt: string }
+export interface MonitoringStats {
+  requestsTotal: number; errors5xxTotal: number; uptimeSeconds: number;
+  latencyMs: { p50: number; p95: number; p99: number; samples: number };
+  sentryConfigured: boolean; otelConfigured: boolean; recentErrors: ErrorEventDto[];
+}
+
+// ---------- Reviews, favourites & leads ----------
+export interface PublicReviewDto { id: string; templateId: string; userId: string; authorName: string; rating: number; title: string; body: string; createdAt: string; updatedAt: string }
+export interface TemplateReviewsSummary { average: number | null; count: number; items: PublicReviewDto[] }
+export interface SalesLeadDto {
+  id: string; templateId: string | null; templateName?: string | null; name: string; email: string; company: string; phone: string;
+  message: string; status: 'new' | 'contacted' | 'quoted' | 'won' | 'lost'; quotedAmountMinor: number | null; currency: string;
+  followUpAt: string | null; assignedTo: string | null; notes: string; createdAt: string; updatedAt: string;
+}
+
+// ---------- Referrals ----------
+export interface ReferralSummary { code: string; totalInvited: number; rewardedCount: number; earnedMinor: number; currency: string; referrals: Array<{ id: string; status: string; rewardMinor: number; currency: string; createdAt: string; rewardedAt: string | null }> }
+
+// ---------- Support, help & announcements ----------
+export interface TicketMessageDto { id: string; ticketId: string; authorId: string; authorName?: string; isStaff: boolean; body: string; createdAt: string }
+export interface SupportTicketDto { id: string; userId: string; userEmail?: string; userName?: string; subject: string; category: string; priority: 'low' | 'normal' | 'high'; status: 'open' | 'pending' | 'resolved' | 'closed'; assignedTo: string | null; createdAt: string; updatedAt: string; messages?: TicketMessageDto[] }
+export interface HelpArticleDto { id: string; slug: string; title: string; category: string; body: string; published: boolean; sortOrder: number; createdAt: string; updatedAt: string }
+export interface AnnouncementDto { id: string; title: string; body: string; tone: 'info' | 'success' | 'warning'; audience: 'all' | 'customers' | 'staff'; startsAt: string | null; expiresAt: string | null; active: boolean; createdAt: string }
+
+// ---------- API keys & outbound webhooks ----------
+export interface ApiKeyDto { id: string; name: string; keyPrefix: string; scopes: string[]; lastUsedAt: string | null; expiresAt: string | null; revokedAt: string | null; createdAt: string }
+export interface CreatedApiKey extends ApiKeyDto { key: string }
+export interface OutboundWebhookDto { id: string; url: string; events: string[]; active: boolean; failureCount: number; lastDeliveryAt: string | null; createdAt: string }
+export interface WebhookDeliveryDto { id: string; webhookId: string; eventType: string; statusCode: number | null; ok: boolean; error: string | null; attemptedAt: string }

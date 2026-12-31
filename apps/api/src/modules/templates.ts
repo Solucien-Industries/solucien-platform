@@ -7,6 +7,7 @@ import { ProvisionError } from '../services/provisioner';
 import { Routes, HttpError, badRequest, conflict, forbidden, notFound, paged, created, pageQuery, offset } from '../http';
 import type { AppContext } from '../context';
 import { ACTION_PERMISSION, computeReadiness, defaultTargetStatus, planTransition } from './lifecycle';
+import { scoreTemplateMatch } from '../services/search';
 
 const str = (max: number) => z.string().trim().max(max);
 const list = (n: number, m = 60) => z.array(str(m).min(1)).max(n);
@@ -36,6 +37,7 @@ function toCard(t: any, v: any | null): TemplateCard {
     id: t.id, slug: t.slug, name: t.name, summary: t.summary, category: t.category, productType: t.productType, industry: t.industry, tags: t.tags, platforms: t.platforms,
     technologies: t.technologies, features: t.features, thumbnailAssetId: t.thumbnailAssetId, thumbnailStyle: t.thumbnailStyle, accent: t.accent, access: t.access,
     priceCents: t.priceCents, currency: t.currency, complexity: t.complexity, version: v?.version ?? null, publishedAt: t.publishedAt, featured: !!t.featured,
+    sourceOrg: v?.sourceOrg ?? null, sourceRepo: v?.sourceRepo ?? null, docsUrl: t.docsUrl || null,
   };
 }
 function toDetail(t: any, v: any | null): TemplateDetail {
@@ -96,24 +98,17 @@ export function templateRoutes(c: AppContext): Routes {
   // =============== Customer catalogue (published only) ===============
   const catalogueQuery = pageQuery.extend({
     q: z.string().trim().max(100).optional(), category: z.string().optional(), productType: z.string().optional(), industry: z.string().optional(),
-    platform: z.string().optional(), technology: z.string().optional(), feature: z.string().optional(), access: z.string().optional(),
+    platform: z.string().optional(), technology: z.string().optional(), feature: z.string().optional(), access: z.string().optional(), sourceOrg: z.string().optional(),
     sort: z.enum(['relevance', 'newest', 'name']).default('relevance'),
   });
 
   r.add({ method: 'GET', path: '/templates', summary: 'Search the published template catalogue', tag: 'Catalogue', auth: 'public', module: mod, query: catalogueQuery, handler: ({ query: q }) => {
     const term = q.q?.toLowerCase();
-    let rows = publishedTemplates(c).filter(({ t }) =>
+    let rows = publishedTemplates(c).filter(({ t, v }) =>
       (!q.category || t.category === q.category) && (!q.productType || t.productType === q.productType) && (!q.industry || t.industry === q.industry) &&
-      (!q.platform || t.platforms.includes(q.platform)) && (!q.technology || t.technologies.includes(q.technology)) && (!q.feature || t.features.includes(q.feature)) && (!q.access || t.access === q.access));
-    const score = (t: any) => {
-      if (!term) return 0; let s = 0;
-      if (t.name.toLowerCase().includes(term)) s += 5;
-      if (t.tags.some((x: string) => x.toLowerCase().includes(term))) s += 3;
-      if (t.category.toLowerCase().includes(term) || t.industry.toLowerCase().includes(term)) s += 2;
-      if (t.summary.toLowerCase().includes(term) || t.description.toLowerCase().includes(term)) s += 1;
-      if ([...t.features, ...t.technologies].some((x: string) => x.toLowerCase().includes(term))) s += 1;
-      return s;
-    };
+      (!q.platform || t.platforms.includes(q.platform)) && (!q.technology || t.technologies.includes(q.technology)) && (!q.feature || t.features.includes(q.feature)) && (!q.access || t.access === q.access) &&
+      (!q.sourceOrg || String(v?.sourceOrg ?? '').toLowerCase() === q.sourceOrg.toLowerCase()));
+    const score = (t: any) => (term ? scoreTemplateMatch(t, term) : 0);
     if (term) rows = rows.filter(({ t }) => score(t) > 0);
     rows.sort((a, b) => {
       if (q.sort === 'name') return a.t.name.localeCompare(b.t.name);
@@ -134,7 +129,12 @@ export function templateRoutes(c: AppContext): Routes {
   r.add({ method: 'GET', path: '/templates/home', summary: 'Marketplace landing data', tag: 'Catalogue', auth: 'public', module: mod, handler: () => {
     const rows = publishedTemplates(c);
     const byDate = [...rows].sort((a, b) => String(b.t.publishedAt).localeCompare(String(a.t.publishedAt)));
-    return { featured: rows.filter(({ t }) => t.featured).slice(0, 6).map(({ t, v }) => toCard(t, v)), recent: byDate.slice(0, 8).map(({ t, v }) => toCard(t, v)), categories: count(rows.map((x) => x.t.category)) };
+    const orgLower = c.env.TEMPLATE_SOURCE_ORG.toLowerCase();
+    const repositories = byDate
+      .filter(({ v }) => String(v?.sourceOrg ?? '').toLowerCase() === orgLower)
+      .sort((a, b) => (a.t.slug === 'solucien-platform' ? -1 : b.t.slug === 'solucien-platform' ? 1 : String(b.t.publishedAt).localeCompare(String(a.t.publishedAt))))
+      .map(({ t, v }) => toCard(t, v));
+    return { featured: rows.filter(({ t }) => t.featured).slice(0, 6).map(({ t, v }) => toCard(t, v)), recent: byDate.slice(0, 8).map(({ t, v }) => toCard(t, v)), repositories, categories: count(rows.map((x) => x.t.category)) };
   } });
 
   r.add({ method: 'GET', path: '/templates/:slug', summary: 'Published template detail', tag: 'Catalogue', auth: 'optional', module: mod, params: z.object({ slug: z.string() }), handler: ({ params, user }) => {

@@ -1,18 +1,20 @@
 import { useState } from 'react';
-import { ScrollText } from 'lucide-react';
+import { Download, ScrollText } from 'lucide-react';
 import { formatDate } from '@solucien/utils';
 import type { AuditEvent } from '@solucien/types';
 import { Button, Card, DataTable, EmptyState, ErrorState, KeyValue, Modal, PageHeader, Pagination, SelectField, TextField, useAsync, useDebounced } from '@solucien/ui';
 import { api } from '../api';
+import { downloadCsv } from '../csv';
 
 export function AuditPage() {
   const [entityType, setEntityType] = useState(''); const [action, setAction] = useState(''); const [page, setPage] = useState(1); const da = useDebounced(action); const [open, setOpen] = useState<AuditEvent | null>(null);
   const list = useAsync(() => api.audit({ entityType, action: da, page, pageSize: 25 }), [entityType, da, page]);
   return (
     <div className="stack-lg">
-      <PageHeader title="Audit log" description="An append-only record of sensitive actions: who did what, when, and what changed. Secrets are never recorded." />
+      <PageHeader title="Audit log" description="An append-only record of sensitive actions: who did what, when, and what changed. Secrets are never recorded."
+        actions={<Button size="sm" disabled={!list.data?.data?.length} onClick={() => downloadCsv('solucien-audit.csv', ['ID', 'When', 'Action', 'Entity Type', 'Entity ID', 'Actor', 'IP'], (list.data?.data ?? []).map((e) => [e.id, e.createdAt, e.action, e.entityType, e.entityId ?? '', e.actorEmail ?? 'system', e.ip ?? '']))}><Download size={14} />Export CSV</Button>} />
       <Card>
-        <div className="card-header" style={{ flexWrap: 'wrap' }}><div className="row" style={{ flexWrap: 'wrap' }}><div style={{ width: 200 }}><SelectField aria-label="Entity type" value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }}><option value="">All entities</option>{['template', 'project', 'user', 'role', 'config', 'transaction', 'order', 'promotion', 'voucher', 'source', 'github', 'asset', 'provisioning_job'].map((t) => <option key={t}>{t}</option>)}</SelectField></div>
+        <div className="card-header" style={{ flexWrap: 'wrap' }}><div className="row" style={{ flexWrap: 'wrap' }}><div style={{ width: 200 }}><SelectField aria-label="Entity type" value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }}><option value="">All entities</option>{['template', 'project', 'user', 'role', 'config', 'transaction', 'order', 'promotion', 'voucher', 'source', 'github', 'asset', 'provisioning_job', 'subscription', 'team', 'lead', 'ticket', 'announcement', 'help_article', 'api_key', 'webhook'].map((t) => <option key={t}>{t}</option>)}</SelectField></div>
           <div style={{ width: 240 }}><TextField aria-label="Action prefix" placeholder="Action, e.g. template.publish" value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} /></div></div></div>
         {list.error ? <div className="card-body"><ErrorState error={list.error} onRetry={list.reload} /></div> : <>
           <DataTable<AuditEvent> rows={list.data?.data ?? []} rowKey={(e) => e.id} onRowClick={setOpen} empty={<EmptyState icon={<ScrollText size={20} />} title="No events" />}

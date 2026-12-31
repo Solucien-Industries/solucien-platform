@@ -8,9 +8,9 @@ import rateLimit from '@fastify/rate-limit';
 import cookie from '@fastify/cookie';
 import { loadEnv, type Env } from '@solucien/config';
 import { migrate, openDatabase, type Db } from '@solucien/database';
-import { GoogleProvider, MockProvider, safeEqual } from '@solucien/auth/server';
+import { GoogleProvider, MockProvider, hashToken, safeEqual } from '@solucien/auth/server';
 import { hasPermission } from '@solucien/permissions';
-import { PaystackProvider, SandboxProvider, type PaymentProvider } from '@solucien/payments';
+import { OzowProvider, PayFastProvider, PaystackProvider, SandboxProvider, YocoProvider, type PaymentProvider } from '@solucien/payments';
 
 const gzipAsync = promisify(gzip);
 import { makeTables, type AppContext, type AuthUser } from './context';
@@ -23,11 +23,14 @@ import { RbacService } from './services/rbac';
 import { SessionService } from './services/sessions';
 import { GithubProvisioner, SandboxProvisioner, type Provisioner } from './services/provisioner';
 import { JobRunner } from './services/jobs';
+import { TelemetryService } from './services/telemetry';
 import { authRoutes } from './modules/auth';
 import { adminRoutes } from './modules/admin';
 import { templateRoutes } from './modules/templates';
 import { projectRoutes } from './modules/projects';
 import { commerceRoutes } from './modules/commerce';
+import { securityRoutes } from './modules/security';
+import { growthRoutes } from './modules/growth';
 import { bootstrap } from './seed';
 
 export interface BuildOptions { env?: Partial<Record<keyof Env, string>>; db?: Db; providers?: PaymentProvider[]; provisioner?: Provisioner; autostartJobs?: boolean; logger?: boolean }
@@ -60,16 +63,42 @@ export async function buildApp(opts: BuildOptions = {}) {
   const t = makeTables(db);
   const settings = new SettingsService(db, env); const secrets = new SecretsService(db, env.SECRETS_ENCRYPTION_KEY);
   const rbac = new RbacService(t); const mail = new MailService(env, t, settings, app.log); const notify = new NotifyService(t, settings, mail);
-  const ghCreds = () => ({ appId: secrets.get('github.appId') ?? env.GITHUB_APP_ID, installationId: secrets.get('github.installationId') ?? env.GITHUB_INSTALLATION_ID, privateKey: secrets.get('github.privateKey') ?? env.GITHUB_PRIVATE_KEY });
+  const ghCreds = () => ({
+    appId: secrets.get('github.appId') ?? env.GITHUB_APP_ID,
+    installationId: secrets.get('github.installationId') ?? env.GITHUB_INSTALLATION_ID,
+    sourceInstallationId: secrets.get('github.sourceInstallationId') ?? env.GITHUB_SOURCE_INSTALLATION_ID,
+    privateKey: secrets.get('github.privateKey') ?? env.GITHUB_PRIVATE_KEY,
+  });
+  const telemetry = new TelemetryService(db, env);
   const ctx = {
-    env, db, log: app.log, t, settings, secrets, rbac, mail, notify, audit: new AuditService(db, t), sessions: new SessionService(t, env, rbac),
-    providers: opts.providers ?? [new SandboxProvider(env.PAYMENTS_SANDBOX_SECRET, env.WEB_URL), new PaystackProvider(env.PAYSTACK_SECRET_KEY)],
+    env, db, log: app.log, t, settings, secrets, rbac, mail, notify, audit: new AuditService(db, t), sessions: new SessionService(t, env, rbac), telemetry,
+    providers: opts.providers ?? [
+      new SandboxProvider(env.PAYMENTS_SANDBOX_SECRET, env.WEB_URL),
+      new PaystackProvider(env.PAYSTACK_SECRET_KEY),
+      new PayFastProvider({ merchantId: env.PAYFAST_MERCHANT_ID, merchantKey: env.PAYFAST_MERCHANT_KEY, passphrase: env.PAYFAST_PASSPHRASE, sandbox: env.PAYFAST_SANDBOX, notifyUrl: `${env.API_URL}/api/v1/payments/webhooks/payfast` }),
+      new OzowProvider({ siteCode: env.OZOW_SITE_CODE, privateKey: env.OZOW_PRIVATE_KEY, apiKey: env.OZOW_API_KEY, isTest: env.OZOW_IS_TEST, notifyUrl: `${env.API_URL}/api/v1/payments/webhooks/ozow` }),
+      new YocoProvider({ secretKey: env.YOCO_SECRET_KEY, webhookSecret: env.YOCO_WEBHOOK_SECRET }),
+    ],
     oauth: [new GoogleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET), new MockProvider(env.AUTH_MOCK_PROVIDER && env.NODE_ENV !== 'production')],
     provisioner: opts.provisioner ?? (env.GITHUB_MODE === 'live' ? new GithubProvisioner(env, ghCreds) : new SandboxProvisioner(env)),
   } as unknown as AppContext;
   ctx.jobs = new JobRunner(() => ctx);
   ctx.authenticate = async (req: FastifyRequest, optional = false): Promise<AuthUser | null> => {
+    const apiKeyHeader = String(req.headers['x-api-key'] ?? '').trim();
     const m = /^Bearer (\S+)$/.exec(String(req.headers.authorization ?? ''));
+    const rawKey = apiKeyHeader || (m && m[1]!.startsWith('slk_') ? m[1]! : '');
+    if (rawKey) {
+      const kRow = db.prepare('SELECT id, user_id, expires_at, revoked_at FROM api_keys WHERE key_hash = ?').get(hashToken(rawKey)) as { id: string; user_id: string; expires_at: string | null; revoked_at: string | null } | undefined;
+      if (!kRow || kRow.revoked_at || (kRow.expires_at && new Date(kRow.expires_at) <= new Date())) {
+        if (optional) return null;
+        throw unauthorized('Invalid or revoked API key.');
+      }
+      const u = t.users.get(kRow.user_id);
+      if (!u || u.status === 'suspended') throw new HttpError(403, 'ACCOUNT_SUSPENDED', 'This account has been suspended.');
+      db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(new Date().toISOString(), kRow.id);
+      // Customer API keys never grant admin panel permissions.
+      return { id: u.id, email: u.email, name: u.name, role: u.role, status: u.status, emailVerifiedAt: u.emailVerifiedAt, sessionId: `apikey:${kRow.id}`, permissions: [] };
+    }
     if (!m) return null;
     const user = ctx.sessions.resolve(m[1]!);
     if (!user) { if (optional) return null; throw unauthorized('Your session has expired. Please sign in again.'); }
@@ -79,7 +108,7 @@ export async function buildApp(opts: BuildOptions = {}) {
 
   await app.register(helmet, { crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   const origins = env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean);
-  await app.register(cors, { origin: (origin, cb) => cb(null, !origin || origins.includes(origin)), allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['X-Request-Id'], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], maxAge: 600 });
+  await app.register(cors, { origin: (origin, cb) => cb(null, !origin || origins.includes(origin)), allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Api-Key'], exposedHeaders: ['X-Request-Id'], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], maxAge: 600 });
   await app.register(rateLimit, { max: env.RATE_LIMIT_MAX, timeWindow: '1 minute', allowList: (req) => req.url.startsWith('/health') });
   await app.register(cookie);
 
@@ -110,6 +139,7 @@ export async function buildApp(opts: BuildOptions = {}) {
     reqMetrics.total++;
     if (reply.statusCode >= 500) reqMetrics.errors5xx++;
     reqMetrics.durationMsSum += reply.elapsedTime;
+    telemetry.recordRequest(reply.elapsedTime, reply.statusCode);
   });
   app.addHook('onSend', async (req, reply, payload) => {
     const ae = String(req.headers['accept-encoding'] ?? '');
@@ -132,6 +162,7 @@ export async function buildApp(opts: BuildOptions = {}) {
     if (err.statusCode === 429) return reply.code(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Please slow down and try again shortly.', requestId: req.id } });
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: { code: 'BAD_REQUEST', message: err.message, requestId: req.id } });
     req.log.error({ err }, 'unhandled error');
+    telemetry.captureError(err, { code: 'INTERNAL', route: req.url.split('?')[0], method: req.method, statusCode: 500, requestId: req.id, userId: (req as any).user?.id ?? null });
     return reply.code(500).send({ error: { code: 'INTERNAL', message: 'Something went wrong on our side. Please try again.', requestId: req.id } });
   });
 
@@ -148,6 +179,7 @@ export async function buildApp(opts: BuildOptions = {}) {
     if (!allowed) throw unauthorized('Metrics require a valid metrics token or dashboard.view permission.');
     const jobRows = db.prepare('SELECT status, COUNT(*) AS n FROM provisioning_jobs GROUP BY status').all() as Array<{ status: string; n: number }>;
     const activeSessions = (db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE revoked_at IS NULL AND expires_at > ?').get(new Date().toISOString()) as { n: number }).n;
+    const lat = telemetry.latencyPercentiles();
     const lines = [
       '# HELP solucien_http_requests_total Total HTTP requests handled.',
       '# TYPE solucien_http_requests_total counter',
@@ -158,6 +190,11 @@ export async function buildApp(opts: BuildOptions = {}) {
       '# HELP solucien_http_request_duration_ms_sum Sum of HTTP request durations in milliseconds.',
       '# TYPE solucien_http_request_duration_ms_sum counter',
       `solucien_http_request_duration_ms_sum ${reqMetrics.durationMsSum.toFixed(2)}`,
+      '# HELP solucien_http_request_duration_ms_quantile Request latency quantiles in milliseconds.',
+      '# TYPE solucien_http_request_duration_ms_quantile gauge',
+      `solucien_http_request_duration_ms_quantile{q="0.5"} ${lat.p50}`,
+      `solucien_http_request_duration_ms_quantile{q="0.95"} ${lat.p95}`,
+      `solucien_http_request_duration_ms_quantile{q="0.99"} ${lat.p99}`,
       '# HELP solucien_process_uptime_seconds Process uptime in seconds.',
       '# TYPE solucien_process_uptime_seconds gauge',
       `solucien_process_uptime_seconds ${((Date.now() - reqMetrics.startedAt) / 1000).toFixed(1)}`,
@@ -173,7 +210,7 @@ export async function buildApp(opts: BuildOptions = {}) {
 
   rbac.seedDefaults();
   const all = new Routes();
-  for (const part of [authRoutes(ctx), templateRoutes(ctx), projectRoutes(ctx), commerceRoutes(ctx), adminRoutes(ctx)]) all.defs.push(...part.defs);
+  for (const part of [authRoutes(ctx), securityRoutes(ctx), templateRoutes(ctx), projectRoutes(ctx), commerceRoutes(ctx), growthRoutes(ctx), adminRoutes(ctx)]) all.defs.push(...part.defs);
   registerRoutes(app, ctx, all);
 
   const spec = buildOpenApi(all, { title: 'Solucien Platform API', version: '1.0.0' });

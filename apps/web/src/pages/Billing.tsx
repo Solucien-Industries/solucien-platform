@@ -4,6 +4,7 @@ import { CheckCircle2, CreditCard, FlaskConical, Plus, Printer, Receipt as Recei
 import { formatDate, formatMoney, titleCase, toMinor } from '@solucien/utils';
 import type { Quote, TransactionDto } from '@solucien/types';
 import { Alert, Badge, Button, Card, CardHeader, DataTable, EmptyState, ErrorState, PageHeader, PageLoading, Spinner, Stat, StatusBadge, TextField, useAsync, useToast, Checkbox } from '@solucien/ui';
+import { COMPANY_INFO } from '@solucien/config';
 import { ApiError } from '@solucien/api-client';
 import { api, errMsg } from '../api';
 import { usePlatform } from '../platform';
@@ -47,7 +48,7 @@ export function CheckoutPage() {
   };
   const free = quote?.totalMinor === 0; const creditMinor = (bal.data ?? []).filter((b) => b.currency === currency).reduce((s, b) => s + b.balanceMinor, 0);
   return <div className="container page"><div style={{ maxWidth: 900, margin: '0 auto' }} className="stack-lg"><PageHeader title={slug ? 'Checkout' : 'Add account credit'} description={slug ? `One-off purchase of ${tpl.data?.name}.` : 'Credit never expires and can be used on any purchase.'} />
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
+    <div className="checkout-grid">
       <div className="stack">
         {!slug && <Card pad><TextField label={`Amount (${currency})`} type="number" min="5" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} help="Minimum 5.00" /></Card>}
         <Card><CardHeader title="Discounts & credit" /><div className="card-body stack">
@@ -77,11 +78,11 @@ export function SandboxPayPage() {
 }
 
 export function ReceiptPage() {
-  const { orderId = '' } = useParams(); const { config } = usePlatform(); const { data: r, error, loading } = useAsync(() => api.receipt(orderId), [orderId]);
+  const { orderId = '' } = useParams(); const { data: r, error, loading } = useAsync(() => api.receipt(orderId), [orderId]);
   if (loading) return <div className="container page"><PageLoading /></div>; if (error) return <div className="container page"><ErrorState error={error} /></div>; if (!r) return null;
   const row = (l: string, v: number, sign = '') => v ? <div className="sum-row"><span>{l}</span><span>{sign}{formatMoney(v, r.currency)}</span></div> : null;
   return <div className="container page"><div className="no-print row-between" style={{ maxWidth: 720, margin: '0 auto 16px' }}><Link to="/billing" className="small">← Billing</Link><Button onClick={() => window.print()}><Printer size={14} />Print / save as PDF</Button></div>
-    <div className="receipt stack-lg"><div className="row-between"><div><h2>Receipt</h2><div className="muted small">{r.number}</div></div><div className="right small"><div className="strong">{config.brand.name}</div><div className="muted">{config.brand.supportEmail}</div></div></div>
+    <div className="receipt stack-lg"><div className="row-between"><div><h2>Receipt</h2><div className="muted small">{r.number}</div></div><div className="right small"><div className="strong">{COMPANY_INFO.legalName}</div><div className="muted">Reg. {COMPANY_INFO.registrationNumber}</div><div className="muted">{COMPANY_INFO.addressLines[0]}, Pretoria, 0181</div><div className="muted">{COMPANY_INFO.email} · {COMPANY_INFO.phone}</div></div></div>
       <div className="grid grid-2 small"><div><div className="muted">Billed to</div><div className="strong">{r.customer.name}</div><div>{r.customer.email}</div></div><div><div className="muted">Issued</div><div className="strong">{formatDate(r.issuedAt, true)}</div><div className="muted">Paid by {r.method ? titleCase(r.method) : 'balance'}</div></div></div>
       <div className="stack-sm">{r.lines.map((l, i) => <div className="sum-row" key={i}><span>{l.label}</span><span>{formatMoney(l.amountMinor * l.quantity, r.currency)}</span></div>)}<hr className="divider" />{row('Subtotal', r.subtotalMinor)}{row('Discount', r.discountMinor, '−')}{row('Processing fee', r.feeMinor)}{row('Tax', r.taxMinor)}{row('Voucher / credit', r.voucherMinor, '−')}<div className="sum-row total"><span>Total paid</span><span>{formatMoney(r.totalMinor, r.currency)}</span></div></div></div></div>;
 }

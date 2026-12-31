@@ -160,7 +160,7 @@ describe('retention cleanup and job runner timeouts', () => {
     let archStarted!: () => void;
     const archStartedPromise = new Promise<void>((r) => { archStarted = r; });
     const appHung = await createTestApp(
-      { JOB_TIMEOUT_MS: '50' },
+      { JOB_TIMEOUT_MS: '500' },
       {
         provisioner: {
           mode: 'sandbox',

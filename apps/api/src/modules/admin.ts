@@ -202,7 +202,7 @@ export function adminRoutes(c: AppContext): Routes {
     return { ok: true };
   } });
 
-  const ghCreds = () => ({ appId: c.secrets.get('github.appId') ?? c.env.GITHUB_APP_ID, installationId: c.secrets.get('github.installationId') ?? c.env.GITHUB_INSTALLATION_ID, privateKey: c.secrets.get('github.privateKey') ?? c.env.GITHUB_PRIVATE_KEY });
+  const ghCreds = () => ({ appId: c.secrets.get('github.appId') ?? c.env.GITHUB_APP_ID, installationId: c.secrets.get('github.installationId') ?? c.env.GITHUB_INSTALLATION_ID, sourceInstallationId: c.secrets.get('github.sourceInstallationId') ?? c.env.GITHUB_SOURCE_INSTALLATION_ID, privateKey: c.secrets.get('github.privateKey') ?? c.env.GITHUB_PRIVATE_KEY });
   const ghView = async () => {
     const h = await c.provisioner.health(); const cr = ghCreds();
     return { ...h, appId: cr.appId ? `••••${cr.appId.slice(-3)}` : null, installationId: cr.installationId ? `••••${cr.installationId.slice(-3)}` : null, privateKeyConfigured: !!cr.privateKey };
@@ -212,8 +212,9 @@ export function adminRoutes(c: AppContext): Routes {
     const v = await ghView(); c.audit.record(user, req, { action: 'github.health_checked', entityType: 'github', entityId: 'connection', meta: { healthy: v.healthy } }); return v;
   } });
   r.add({ method: 'PUT', path: '/admin/github/secrets', summary: 'Store GitHub App credentials (write-only, encrypted at rest)', tag: 'Admin · Sources', auth: { permission: 'template.manage_source' }, module: mod,
-    body: z.object({ appId: z.string().trim().regex(/^\d+$/), installationId: z.string().trim().regex(/^\d+$/), privateKey: z.string().trim().min(100).max(5000).refine((k) => k.includes('PRIVATE KEY'), 'Expected a PEM private key') }), handler: async ({ body, user, req }) => {
+    body: z.object({ appId: z.string().trim().regex(/^\d+$/), installationId: z.string().trim().regex(/^\d+$/), sourceInstallationId: z.string().trim().regex(/^\d+$/).optional(), privateKey: z.string().trim().min(100).max(5000).refine((k) => k.includes('PRIVATE KEY'), 'Expected a PEM private key') }), handler: async ({ body, user, req }) => {
       c.secrets.set('github.appId', body.appId, user.id); c.secrets.set('github.installationId', body.installationId, user.id); c.secrets.set('github.privateKey', body.privateKey, user.id);
+      if (body.sourceInstallationId) c.secrets.set('github.sourceInstallationId', body.sourceInstallationId, user.id);
       c.provisioner.invalidateToken?.();
       c.audit.record(user, req, { action: 'github.credentials_updated', entityType: 'github', entityId: 'connection', meta: { appId: `••••${body.appId.slice(-3)}` } }); // never the key
       return ghView();

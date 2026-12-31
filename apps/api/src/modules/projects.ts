@@ -4,6 +4,8 @@ import { newId, slugify } from '@solucien/utils';
 import type { Project, ProvisioningJob } from '@solucien/types';
 import { Routes, HttpError, badRequest, conflict, forbidden, notFound, created, accepted } from '../http';
 import type { AppContext, AuthUser } from '../context';
+import { buildDeployLinks } from '../services/deploy';
+import { ProvisionError } from '../services/provisioner';
 
 export type ProjectRole = 'owner' | 'editor' | 'viewer';
 
@@ -20,7 +22,7 @@ export function projectDtoFactory(c: AppContext) {
     const tpl = c.t.templates.get(p.templateId);
     const out: Project = {
       id: p.id, name: p.name, ownerId: p.ownerId, templateId: p.templateId, templateName: tpl?.name ?? 'Unknown template', templateSlug: tpl?.slug ?? '', templateVersionId: p.templateVersionId,
-      versionLabel: p.versionLabel, commitSha: p.commitSha, status: p.status, repoUrl: p.repoUrl, repoFullName: p.repoFullName, mode: p.mode, createdAt: p.createdAt, updatedAt: p.updatedAt,
+      versionLabel: p.versionLabel, commitSha: p.commitSha, status: p.status, repoUrl: p.repoUrl, repoFullName: p.repoFullName, mode: p.mode, githubUsername: p.githubUsername ?? null, teamId: p.teamId ?? null, checklist: p.checklist && typeof p.checklist === 'object' ? p.checklist : {}, createdAt: p.createdAt, updatedAt: p.updatedAt,
       lastActivityAt: p.lastActivityAt, myRole: opts.role ?? 'owner', accent: tpl?.accent, thumbnailStyle: tpl?.thumbnailStyle,
     };
     if (opts.owner) { const o = c.t.users.get(p.ownerId); out.ownerName = o?.name; out.ownerEmail = o?.email; }
@@ -61,7 +63,13 @@ export function projectRoutes(c: AppContext): Routes {
   }
 
   r.add({ method: 'POST', path: '/projects', summary: 'Create a project from a published template', tag: 'Projects', module: mod, rateLimit: { max: 20, timeWindow: '1 minute' },
-    body: z.object({ templateSlug: z.string().min(1), name: z.string().trim().min(2).max(60), config: z.record(z.union([z.string().max(500), z.boolean()])).default({}) }),
+    body: z.object({
+      templateSlug: z.string().min(1),
+      name: z.string().trim().min(2).max(60),
+      githubUsername: z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, 'Invalid GitHub username').optional(),
+      teamId: z.string().optional(),
+      config: z.record(z.union([z.string().max(500), z.boolean()])).default({}),
+    }),
     handler: ({ body, user, req, reply }) => {
       const key = String(req.headers['idempotency-key'] ?? '').trim();
       if (key.length < 8 || key.length > 100) throw badRequest('An Idempotency-Key header (8–100 characters) is required.');
@@ -72,13 +80,19 @@ export function projectRoutes(c: AppContext): Routes {
       const v = t?.currentVersionId ? c.t.versions.get(t.currentVersionId) : null;
       if (!t || t.status !== 'published' || t.visibility !== 'public' || v?.status !== 'published') throw new HttpError(409, 'TEMPLATE_UNAVAILABLE', 'This template is not available for new projects.');
       if (t.access === 'contact') throw new HttpError(403, 'CONTACT_SALES', 'This template is provided through our sales team.');
-      if (t.access === 'paid' && !c.t.entitlements.find({ userId: user.id, templateId: t.id })) throw new HttpError(402, 'PAYMENT_REQUIRED', 'Purchase this template to create a project.');
+      const hasSub = !!c.db.prepare("SELECT 1 FROM subscriptions WHERE user_id = ? AND status = 'active' AND current_period_end > ? LIMIT 1").get(user.id, now());
+      if (t.access === 'paid' && !hasSub && !c.t.entitlements.find({ userId: user.id, templateId: t.id })) throw new HttpError(402, 'PAYMENT_REQUIRED', 'Purchase this template to create a project.');
+      if (body.teamId) {
+        const tm = c.db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(body.teamId, user.id);
+        if (!tm) throw forbidden('You do not belong to that team workspace.');
+      }
       const config = validateConfig(t.configFields as any[], body.config);
 
       const pid = newId('prj'); const repoName = `${slugify(body.name, 36)}-${pid.slice(4, 10)}`;
       c.db.transaction(() => {
-        c.t.projects.insert({ id: pid, ownerId: user.id, name: body.name, templateId: t.id, templateVersionId: v.id, versionLabel: v.version, commitSha: v.commitSha, status: 'provisioning', repoName, mode: c.provisioner.mode, config, idempotencyKey: key, createdAt: now(), updatedAt: now(), lastActivityAt: now() });
+        c.t.projects.insert({ id: pid, ownerId: user.id, name: body.name, templateId: t.id, templateVersionId: v.id, versionLabel: v.version, commitSha: v.commitSha, status: 'provisioning', repoName, mode: c.provisioner.mode, githubUsername: body.githubUsername ?? null, teamId: body.teamId ?? null, config, idempotencyKey: key, createdAt: now(), updatedAt: now(), lastActivityAt: now() });
         c.jobs.enqueue(pid, user.id);
+        c.db.prepare('INSERT INTO analytics_events (id, event_type, template_id, project_id, user_id, created_at) VALUES (?,?,?,?,?,?)').run(`evt_${pid}_start`, 'project.start', t.id, pid, user.id, now());
       })();
       c.audit.record(user, req, { action: 'project.created', entityType: 'project', entityId: pid, after: { name: body.name, template: t.slug, version: v.version, commit: v.commitSha } });
       c.jobs.kick();
@@ -162,6 +176,72 @@ export function projectRoutes(c: AppContext): Routes {
     await c.notify.notify(target.id, { type: 'project_shared', title: `You now own “${p.name}”`, body: `${user.name} transferred ownership to you.`, link: `/projects/${p.id}` });
     return { ok: true };
   } });
+
+  // ----- template upgrades & one-click deploy -----
+  r.add({ method: 'GET', path: '/projects/:id/upgrades', summary: 'Available template version upgrades and opened PRs', tag: 'Projects', module: mod, params: id, handler: ({ params, user }) => {
+    const { p } = load(params.id, user, 'viewer');
+    const tpl = c.t.templates.get(p.templateId);
+    const latest = tpl?.currentVersionId ? c.t.versions.get(tpl.currentVersionId) : null;
+    const upgradeAvailable = latest && latest.status === 'published' && latest.id !== p.templateVersionId ? latest : null;
+    const upgrades = fromRows(c.db.prepare('SELECT * FROM project_upgrades WHERE project_id = ? ORDER BY created_at DESC').all(p.id));
+    return {
+      currentVersion: p.versionLabel,
+      latestVersion: upgradeAvailable ? { id: upgradeAvailable.id, version: upgradeAvailable.version, commitSha: upgradeAvailable.commitSha, releaseNotes: upgradeAvailable.releaseNotes, breakingChanges: upgradeAvailable.breakingChanges, publishedAt: upgradeAvailable.publishedAt } : null,
+      upgrades,
+    };
+  } });
+
+  r.add({ method: 'POST', path: '/projects/:id/upgrades', summary: 'Open an upgrade pull request for the latest template version', tag: 'Projects', module: mod, params: id, rateLimit: { max: 10, timeWindow: '1 minute' }, handler: async ({ params, user, req }) => {
+    const { p } = load(params.id, user, 'editor');
+    if (p.status !== 'ready' || !p.repoFullName) throw conflict('Project repository must be ready before opening an upgrade PR.');
+    const tpl = c.t.templates.get(p.templateId);
+    const latest = tpl?.currentVersionId ? c.t.versions.get(tpl.currentVersionId) : null;
+    if (!tpl || !latest || latest.status !== 'published' || latest.id === p.templateVersionId) throw conflict('Your project is already on the latest published version.');
+    const existing = fromRows(c.db.prepare('SELECT * FROM project_upgrades WHERE project_id = ? AND to_version_id = ?').all(p.id, latest.id))[0] as any;
+    if (existing && existing.status === 'pr_open') return existing;
+    const uid = existing?.id ?? newId('upg');
+    const branchName = `solucien/upgrade-${slugify(latest.version, 20)}-${latest.commitSha.slice(0, 7)}`;
+    const ts = now();
+    if (!existing) {
+      c.db.prepare('INSERT INTO project_upgrades (id, project_id, from_version_id, to_version_id, to_version_label, to_commit_sha, branch_name, status, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .run(uid, p.id, p.templateVersionId, latest.id, latest.version, latest.commitSha, branchName, 'pending', user.id, ts, ts);
+    }
+    try {
+      const res = c.provisioner.openUpgradePullRequest
+        ? await c.provisioner.openUpgradePullRequest({
+            projectId: p.id, repoFullName: p.repoFullName, projectName: p.name, templateName: tpl.name,
+            fromVersion: p.versionLabel, toVersion: latest.version, commitSha: latest.commitSha,
+            releaseNotes: latest.releaseNotes, breakingChanges: latest.breakingChanges,
+            sourceOrg: latest.sourceOrg, sourceRepo: latest.sourceRepo, config: p.config ?? {}, branchName,
+          })
+        : { prNumber: 1, prUrl: `https://github.com/${p.repoFullName}/pulls` };
+      c.db.prepare("UPDATE project_upgrades SET pr_number = ?, pr_url = ?, status = 'pr_open', error_message = NULL, updated_at = ? WHERE id = ?").run(res.prNumber, res.prUrl, now(), uid);
+      c.audit.record(user, req, { action: 'project.upgrade_pr_opened', entityType: 'project', entityId: p.id, after: { version: latest.version, prUrl: res.prUrl } });
+    } catch (e) {
+      const msg = e instanceof ProvisionError ? e.message : 'Failed to open upgrade pull request.';
+      c.db.prepare("UPDATE project_upgrades SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?").run(msg, now(), uid);
+      throw new HttpError(502, 'UPGRADE_PR_FAILED', msg);
+    }
+    return fromRows(c.db.prepare('SELECT * FROM project_upgrades WHERE id = ?').all(uid))[0];
+  } });
+
+  r.add({ method: 'GET', path: '/projects/:id/deploy-links', summary: 'One-click deployment links for a ready project', tag: 'Projects', module: mod, params: id, handler: ({ params, user }) => {
+    const { p } = load(params.id, user, 'viewer');
+    if (p.status !== 'ready' || !p.repoUrl) return [];
+    return buildDeployLinks(p.repoUrl, p.name);
+  } });
+
+  const CHECKLIST_KEYS = ['cloned', 'env', 'team', 'deployed', 'verified'] as const;
+  r.add({ method: 'PATCH', path: '/projects/:id/checklist', summary: 'Update post-provisioning setup checklist progress', tag: 'Projects', module: mod, params: id,
+    body: z.object({ key: z.enum(CHECKLIST_KEYS), done: z.boolean() }),
+    handler: ({ params, body, user, req }) => {
+      const { p, role } = load(params.id, user, 'editor');
+      const current: Record<string, boolean> = p.checklist && typeof p.checklist === 'object' ? { ...p.checklist } : {};
+      current[body.key] = body.done;
+      c.t.projects.update(p.id, { checklist: current, updatedAt: now(), lastActivityAt: now() });
+      c.audit.record(user, req, { action: 'project.checklist_updated', entityType: 'project', entityId: p.id, meta: { key: body.key, done: body.done } });
+      return full(c.t.projects.get(p.id), role);
+    } });
 
   // ----- notifications -----
   const nmod = 'notifications' as const;

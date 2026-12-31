@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, ExternalLink, GitBranch, KeyRound, Lock, Plus, RefreshCw, ShieldAlert } from 'lucide-react';
+import { ExternalLink, GitBranch, KeyRound, Lock, Plus, RefreshCw, ShieldAlert } from 'lucide-react';
 import { formatDate, relativeTime } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
 import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, DataTable, EmptyState, ErrorState, KeyValue, Modal, PageHeader, TextAreaField, TextField, useAsync, useToast } from '@solucien/ui';
@@ -11,9 +11,9 @@ export function SourcesPage() {
   const { can } = useAuth(); const toast = useToast(); const manage = can('template.manage_source'); const { config } = usePlatform(); const [browse, setBrowse] = useState(false);
   const sources = useAsync(() => api.sources(), []); const conn = useAsync(() => api.githubConnection(), []);
   const [adding, setAdding] = useState(false); const [f, setF] = useState({ org: config.sourceOrg, repo: '', description: '' }); const [busy, setBusy] = useState(false); const [revoke, setRevoke] = useState<ApprovedSource | null>(null);
-  const [creds, setCreds] = useState(false); const [c, setC] = useState({ appId: '', installationId: '', privateKey: '' }); const [testing, setTesting] = useState(false);
+  const [creds, setCreds] = useState(false); const [c, setC] = useState({ appId: '', installationId: '', sourceInstallationId: '', privateKey: '' }); const [testing, setTesting] = useState(false);
   const add = async () => { setBusy(true); try { await api.addSource(f); toast.success('Source approved'); setAdding(false); setF({ org: config.sourceOrg, repo: '', description: '' }); sources.reload(); } catch (e) { toast.error('Could not add source', errMsg(e)); } finally { setBusy(false); } };
-  const saveCreds = async () => { setBusy(true); try { await api.saveGithubSecrets(c); toast.success('Credentials stored securely'); setCreds(false); setC({ appId: '', installationId: '', privateKey: '' }); conn.reload(); } catch (e) { toast.error('Could not store credentials', errMsg(e)); } finally { setBusy(false); } };
+  const saveCreds = async () => { setBusy(true); try { await api.saveGithubSecrets({ appId: c.appId, installationId: c.installationId, ...(c.sourceInstallationId.trim() ? { sourceInstallationId: c.sourceInstallationId.trim() } : {}), privateKey: c.privateKey }); toast.success('Credentials stored securely'); setCreds(false); setC({ appId: '', installationId: '', sourceInstallationId: '', privateKey: '' }); conn.reload(); } catch (e) { toast.error('Could not store credentials', errMsg(e)); } finally { setBusy(false); } };
   const test = async () => { setTesting(true); try { const r = await api.testGithub(); conn.setData(r); if (r.healthy) toast.success('Connection healthy'); else toast.warn('Connection problem', r.message); } catch (e) { toast.error('Check failed', errMsg(e)); } finally { setTesting(false); } };
   const k = conn.data;
   return (
@@ -32,12 +32,11 @@ export function SourcesPage() {
       <Modal open={adding} onClose={() => setAdding(false)} title="Approve a source repository" footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" loading={busy} disabled={!f.org || !f.repo} onClick={add}>Approve</Button></>}>
         <div className="stack"><div className="grid grid-2"><TextField label="Organisation" value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })} placeholder={config.sourceOrg} /><TextField label="Repository" value={f.repo} onChange={(e) => setF({ ...f, repo: e.target.value })} placeholder="corporate-website" /></div><TextField label="Description" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div></Modal>
       <Modal open={creds} onClose={() => setCreds(false)} size="lg" title="GitHub App credentials" footer={<><Button onClick={() => setCreds(false)}>Cancel</Button><Button variant="primary" loading={busy} disabled={!c.appId || !c.installationId || !c.privateKey} onClick={saveCreds}>Store securely</Button></>}>
-        <div className="stack"><Alert tone="info">Values are encrypted before storage and cannot be read back. Entering new values replaces the old ones.</Alert><div className="grid grid-2"><TextField label="App ID" inputMode="numeric" value={c.appId} onChange={(e) => setC({ ...c, appId: e.target.value })} autoComplete="off" /><TextField label="Installation ID" inputMode="numeric" value={c.installationId} onChange={(e) => setC({ ...c, installationId: e.target.value })} autoComplete="off" /></div>
+        <div className="stack"><Alert tone="info">Values are encrypted before storage and cannot be read back. Entering new values replaces the old ones.</Alert><div className="grid grid-3"><TextField label="App ID" inputMode="numeric" value={c.appId} onChange={(e) => setC({ ...c, appId: e.target.value })} autoComplete="off" /><TextField label="Target Installation ID" inputMode="numeric" value={c.installationId} onChange={(e) => setC({ ...c, installationId: e.target.value })} autoComplete="off" /><TextField label="Source Installation ID" inputMode="numeric" placeholder="Optional (defaults to target)" value={c.sourceInstallationId} onChange={(e) => setC({ ...c, sourceInstallationId: e.target.value })} autoComplete="off" /></div>
           <TextAreaField label="Private key (PEM)" rows={6} value={c.privateKey} onChange={(e) => setC({ ...c, privateKey: e.target.value })} autoComplete="off" spellCheck={false} style={{ fontFamily: 'var(--mono)', fontSize: 12 }} /></div></Modal>
       <ConfirmDialog open={!!revoke} danger title="Revoke approval?" confirmLabel="Revoke" onClose={() => setRevoke(null)} onConfirm={async () => { await api.removeSource(revoke!.id); toast.success('Approval revoked'); sources.reload(); }}>
         <p>New versions can no longer be pinned from <strong>{revoke?.org}/{revoke?.repo}</strong>, and provisioning from existing versions will fail validation until it is approved again.</p></ConfirmDialog>
       {browse && <BrowseOrg onClose={() => setBrowse(false)} onApproved={() => sources.reload()} />}
-      <span hidden><CheckCircle2 /></span>
     </div>
   );
 }

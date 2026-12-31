@@ -32,9 +32,59 @@ export const BrandSchema = z.object({
 });
 export type Brand = z.infer<typeof BrandSchema>;
 export const defaultBrand = (): Brand => ({
-  name: 'Solucien', tagline: 'Production-ready foundations for software teams.', primary: '#1F4FD8',
-  supportEmail: 'support@solucien.example', logoAssetId: null,
+  name: 'Solucien', tagline: 'Production-ready foundations for software teams.', primary: '#A70B18',
+  supportEmail: 'info@solucien.co.za', logoAssetId: null,
 });
+
+/** Official public company details sourced from https://www.solucien.co.za/en */
+export const COMPANY_INFO = {
+  legalName: 'Solucien Industries (Pty) Ltd.',
+  registrationNumber: '2018/348725/07',
+  websiteUrl: 'https://www.solucien.co.za/en',
+  blogUrl: 'https://www.solucien.co.za/en/blog',
+  email: 'info@solucien.co.za',
+  phone: '+27 12 140 0866',
+  phoneHref: 'tel:+27121400866',
+  responseTime: 'We typically respond within two business days.',
+  summary: 'Custom software, consulting, server migrations, and resilient digital platforms for governments, institutions, and partners across Africa.',
+  addressLines: [
+    '210 Amarand Avenue',
+    'Menlyn Maine Pegasus Building 1',
+    'Pretoria, Gauteng, 0181',
+    'South Africa',
+  ],
+  socials: [
+    { label: 'Instagram', url: 'https://www.instagram.com/solucien_inc' },
+    { label: 'LinkedIn', url: 'https://www.linkedin.com/company/solucien' },
+    { label: 'X (Twitter)', url: 'https://twitter.com/solucien_inc' },
+    { label: 'GitHub', url: 'https://github.com/Solucien-Industries' },
+  ],
+  legal: [
+    { label: 'Terms & Conditions', url: 'https://www.solucien.co.za/en/terms-and-conditions' },
+    { label: 'Privacy & POPIA Policy', url: 'https://www.solucien.co.za/en/privacy-popia' },
+    { label: 'Refund & Cancellation', url: 'https://www.solucien.co.za/en/refund-cancellation' },
+  ],
+  services: [
+    { index: '01', title: 'Custom software', description: 'Applications, platforms, and integrations engineered for institutional workflows, users, and compliance requirements.' },
+    { index: '02', title: 'Consulting', description: 'Architecture reviews, digital strategy, delivery planning, and technology decisions before committing to a build.' },
+    { index: '03', title: 'Server & platform migrations', description: 'Cloud moves, infrastructure upgrades, and legacy system transitions with minimal downtime and clear rollback paths.' },
+  ],
+  products: [
+    { name: 'TikkoTac', description: 'Central Africa super app for delivery, local commerce, and on-demand services.', url: null as string | null },
+    { name: 'Futa', description: 'Send and request mobile money on WhatsApp across 10 African countries with operator PIN confirmation.', url: 'https://www.solucien.co.za/en/futa' },
+    { name: 'Biso', description: 'Buy, hold, and send USDT/USDC stablecoins in the DRC with transparent upfront fees.', url: 'https://www.biso.app/' },
+    { name: 'Nani', description: 'Identity management for KYC, KYB, and KYA verification across African markets.', url: null as string | null },
+    { name: 'SolPay', description: 'Payments and financial infrastructure for businesses and consumers at scale.', url: null as string | null },
+  ],
+  principles: [
+    { label: 'Africa-first', detail: 'Grounded in local contexts and realities' },
+    { label: 'Institution-ready', detail: 'Built for public systems and trust' },
+    { label: 'Research-informed', detail: 'Engineering decisions shaped by evidence' },
+    { label: 'Security-led', detail: 'Risk-aware delivery practices' },
+    { label: 'Open standards', detail: 'Interoperable by default' },
+    { label: 'Long-term', detail: 'Sustainability over quick wins' },
+  ],
+} as const;
 
 export const RegionalSchema = z.object({
   defaultCurrency: z.string().length(3),
@@ -109,6 +159,8 @@ export const EnvSchema = z.object({
   ALLOW_SANDBOX_IN_PRODUCTION: bool.default('false'),
   GITHUB_APP_ID: z.string().optional(),
   GITHUB_INSTALLATION_ID: z.string().optional(),
+  /** Optional separate installation ID for reading template source repos when split across orgs. */
+  GITHUB_SOURCE_INSTALLATION_ID: z.string().optional(),
   GITHUB_PRIVATE_KEY: z.string().optional(),
   /** GitHub organisation that owns the template source repositories. */
   TEMPLATE_SOURCE_ORG: z.string().default('Solucien-Industries'),
@@ -116,9 +168,29 @@ export const EnvSchema = z.object({
   GITHUB_TARGET_ORG: z.string().default('Solucien-Industries'),
   SANDBOX_STAGE_DELAY_MS: z.coerce.number().default(700),
   JOB_TIMEOUT_MS: z.coerce.number().default(10 * 60 * 1000),
+  // Security & MFA
+  REQUIRE_STAFF_MFA: bool.default('false'),
+  // Monitoring & Telemetry
+  SENTRY_DSN: z.string().url().optional(),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
+  OTEL_SERVICE_NAME: z.string().default('solucien-api'),
   // Payments
   PAYSTACK_SECRET_KEY: z.string().optional(),
+  PAYFAST_MERCHANT_ID: z.string().optional(),
+  PAYFAST_MERCHANT_KEY: z.string().optional(),
+  PAYFAST_PASSPHRASE: z.string().optional(),
+  PAYFAST_SANDBOX: bool.default('true'),
+  OZOW_SITE_CODE: z.string().optional(),
+  OZOW_PRIVATE_KEY: z.string().optional(),
+  OZOW_API_KEY: z.string().optional(),
+  OZOW_IS_TEST: bool.default('true'),
+  YOCO_SECRET_KEY: z.string().optional(),
+  YOCO_WEBHOOK_SECRET: z.string().optional(),
   PAYMENTS_SANDBOX_SECRET: z.string().default('sandbox-webhook-secret-change-me'),
+  // Push notifications (Web Push VAPID)
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().default('mailto:support@solucien.example'),
   // Mail
   RESEND_API_KEY: z.string().optional(),
   MAIL_FROM: z.string().default('Solucien <no-reply@solucien.example>'),

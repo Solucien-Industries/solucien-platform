@@ -31,6 +31,7 @@ export class SessionService {
   }
   toSessionUser(u: any): SessionUser {
     return { id: u.id, email: u.email, name: u.name, role: u.role, status: u.status, emailVerified: !!u.emailVerifiedAt,
-      permissions: this.rbac.permissionsFor(u.role), avatarUrl: u.avatarUrl ?? null, createdAt: u.createdAt };
+      permissions: this.rbac.permissionsFor(u.role), avatarUrl: u.avatarUrl ?? null, createdAt: u.createdAt,
+      mfaEnabled: !!u.totpEnabledAt, locale: u.locale === 'af' ? 'af' : 'en', referralCode: u.referralCode ?? null };
   }
 }

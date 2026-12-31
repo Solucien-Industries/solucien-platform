@@ -7,6 +7,7 @@ import { newId } from '@solucien/utils';
 import type { CheckoutResult, ProviderInfo, Quote, QuoteLine, Receipt, TransactionDto } from '@solucien/types';
 import { Routes, HttpError, badRequest, conflict, forbidden, notFound, paged, created, pageQuery, offset } from '../http';
 import type { AppContext, AuthUser } from '../context';
+import { grantReferralRewardIfPending } from './growth';
 
 const lineSchema = z.object({ type: z.enum(['credit', 'template']), templateId: z.string().optional(), amountMinor: z.number().int().min(1).max(10_000_000).optional(), quantity: z.number().int().min(1).max(10).default(1) });
 const quoteBody = z.object({ lines: z.array(lineSchema).min(1).max(10), currency: z.string().length(3), promoCode: z.string().trim().max(40).optional(), voucherCode: z.string().trim().max(40).optional(), useCredit: z.boolean().optional() });
@@ -100,6 +101,7 @@ export function commerceRoutes(c: AppContext): Routes {
           c.t.voucherLedger.insert({ id: newId('vle'), voucherId: v.id, deltaMinor: l.amountMinor, kind: 'topup', orderId, note: 'Top-up', createdAt: now() });
         }
       }
+      grantReferralRewardIfPending(c, order.userId, orderId, order.currency);
       return { userId: order.userId, type: 'payment_succeeded', title: 'Payment received', body: `Receipt ${receiptNumber}` };
     }
     c.t.orders.update(orderId, { status: 'failed', updatedAt: now() });

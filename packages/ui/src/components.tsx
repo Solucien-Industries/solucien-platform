@@ -2,6 +2,8 @@ import { forwardRef, useId, useRef, useState, type ButtonHTMLAttributes, type In
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Info, Search, X, XCircle } from 'lucide-react';
 import { initials, titleCase } from '@solucien/utils';
 import { useOutsideClick } from './hooks';
+import solucienWordmarkLight from './assets/solucien-wordmark-light.png';
+import solucienWordmarkDark from './assets/solucien-wordmark-dark.png';
 
 const cx = (...a: Array<string | false | null | undefined>) => a.filter(Boolean).join(' ');
 
@@ -65,8 +67,20 @@ const STATUS_TONE: Record<string, Tone> = {
 };
 export function StatusBadge({ status }: { status: string }) { return <Badge tone={STATUS_TONE[status] ?? 'neutral'}>{titleCase(status)}</Badge>; }
 export function Avatar({ name }: { name: string }) { return <span className="avatar" aria-hidden>{initials(name)}</span>; }
-export function Logo({ name, size = 28 }: { name: string; size?: number }) {
-  return <span className="logo"><span className="logo-mark" style={{ width: size, height: size, fontSize: size * 0.54 }}>{name.trim().charAt(0).toUpperCase() || 'S'}</span><span>{name}</span></span>;
+export function Logo({ name, size = 22, src }: { name: string; size?: number; src?: string | null }) {
+  const trimmed = name.trim();
+  if (src) {
+    return <span className="logo logo-brand"><img className="logo-img" src={src} alt={trimmed || 'Solucien'} style={{ height: size }} /></span>;
+  }
+  if (!trimmed || /^solucien\b/i.test(trimmed)) {
+    return (
+      <span className="logo logo-brand">
+        <img className="logo-img logo-img-light" src={solucienWordmarkLight} alt={trimmed || 'Solucien'} style={{ height: size }} />
+        <img className="logo-img logo-img-dark" src={solucienWordmarkDark} alt={trimmed || 'Solucien'} style={{ height: size }} />
+      </span>
+    );
+  }
+  return <span className="logo"><span className="logo-mark" style={{ width: size + 6, height: size + 6, fontSize: (size + 6) * 0.54 }}>{trimmed.charAt(0).toUpperCase() || 'S'}</span><span>{name}</span></span>;
 }
 
 // ---------- Alerts & states ----------

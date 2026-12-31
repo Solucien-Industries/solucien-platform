@@ -1,46 +1,123 @@
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Check, ExternalLink, GitBranch, Info, KeyRound, Lock } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ExternalLink, Eye, GitBranch, Heart, Info, KeyRound, Lock, Star } from 'lucide-react';
 import { formatDate, titleCase } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
-import { Alert, Badge, Button, Card, CardHeader, ErrorState, KeyValue, PageLoading, TemplateThumb, useAsync } from '@solucien/ui';
-import { api } from '../api';
+import { Alert, Badge, Button, Card, CardHeader, ErrorState, KeyValue, Modal, PageLoading, TemplateThumb, TextAreaField, TextField, useAsync, useToast } from '@solucien/ui';
+import { api, errMsg } from '../api';
 import { usePlatform } from '../platform';
 import { priceLabel } from './Marketplace';
 
 export function TemplateDetail() {
-  const { slug = '' } = useParams(); const { user } = useAuth(); const nav = useNavigate(); const { config } = usePlatform();
+  const { slug = '' } = useParams(); const { user } = useAuth(); const nav = useNavigate(); const { config } = usePlatform(); const toast = useToast();
   const { data: t, error, loading, reload } = useAsync(() => api.template(slug), [slug, user?.id]);
+  const reviews = useAsync(() => api.templateReviews(slug), [slug]);
+  const favs = useAsync(() => (user ? api.favorites() : Promise.resolve([])), [user?.id]);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [leadOpen, setLeadOpen] = useState(false);
+  const [rating, setRating] = useState(5); const [revTitle, setRevTitle] = useState(''); const [revBody, setRevBody] = useState(''); const [revBusy, setRevBusy] = useState(false);
+  const [lead, setLead] = useState({ name: user?.name ?? '', email: user?.email ?? '', company: '', phone: '', message: '' });
+
+  useEffect(() => {
+    if (t?.id) void api.trackEvent({ eventType: 'template.view', templateId: t.id }).catch(() => undefined);
+  }, [t?.id]);
+
   if (loading && !t) return <div className="container page"><PageLoading /></div>;
   if (error) return <div className="container page"><Link to="/templates" className="row-sm"><ArrowLeft size={14} />Back to templates</Link><div style={{ marginTop: 16 }}>{(error as { status?: number }).status === 404 ? <Alert tone="info" title="Template not found">It may have been retired or is not available yet.</Alert> : <ErrorState error={error} onRetry={reload} />}</div></div>;
   if (!t) return null;
+
   const start = `/templates/${t.slug}/start`;
-  const cta = t.access === 'contact' ? <a className="btn btn-primary btn-lg btn-block" href={`mailto:${config.brand.supportEmail}?subject=${encodeURIComponent(`Enquiry: ${t.name}`)}`}>Contact sales</a>
+  const isFav = (favs.data ?? []).includes(t.id);
+  const cta = t.access === 'contact' ? <Button variant="primary" size="lg" block onClick={() => setLeadOpen(true)}>Request a quote</Button>
     : t.access === 'paid' && !t.entitled ? <Button variant="primary" size="lg" block onClick={() => nav(user ? `/checkout?template=${t.slug}` : '/login', { state: { from: `/checkout?template=${t.slug}` } })}>Buy for {priceLabel(t)}</Button>
     : <Button variant="primary" size="lg" block onClick={() => nav(user ? start : '/login', { state: { from: start } })}>Use this template</Button>;
   const caps = [t.capabilities.branding && 'Brand colours and name', t.capabilities.content && 'Content and copy', t.capabilities.modules && 'Optional modules', t.capabilities.repository && 'Full repository access'].filter(Boolean) as string[];
+
+  const toggleFav = async () => {
+    if (!user) { nav('/login', { state: { from: `/templates/${t.slug}` } }); return; }
+    try { const r = await api.toggleFavorite(t.slug); favs.reload(); toast.success(r.favorited ? 'Saved to favourites' : 'Removed from favourites'); }
+    catch (e) { toast.error('Could not update favourite', errMsg(e)); }
+  };
+
   return <div className="container page"><div className="stack-lg">
     <div><Link to="/templates" className="row-sm small" style={{ marginBottom: 12 }}><ArrowLeft size={14} />All templates</Link>
-      <div className="row wrap" style={{ gap: 10 }}><span className="tag">{t.category}</span>{t.industry && <span className="tag">{t.industry}</span>}<Badge plain>{titleCase(t.complexity)}</Badge></div><h1 style={{ fontSize: 34, marginTop: 10 }}>{t.name}</h1><p className="text-2" style={{ fontSize: 17, marginTop: 8, maxWidth: 720 }}>{t.summary}</p></div>
+      <div className="row-between wrap" style={{ alignItems: 'flex-start' }}>
+        <div><div className="row wrap" style={{ gap: 8 }}><span className="tag">{t.category}</span>{t.industry && <span className="tag">{t.industry}</span>}<Badge plain>{titleCase(t.complexity)}</Badge>
+          {reviews.data && reviews.data.count > 0 && <Badge tone="warning" plain><Star size={11} style={{ marginRight: 3 }} />{reviews.data.average} ({reviews.data.count})</Badge>}</div>
+          <h1 style={{ fontSize: 34, marginTop: 10 }}>{t.name}</h1><p className="text-2" style={{ fontSize: 17, marginTop: 8, maxWidth: 720 }}>{t.summary}</p></div>
+        <Button variant={isFav ? 'primary' : 'secondary'} size="sm" onClick={toggleFav}><Heart size={14} fill={isFav ? 'currentColor' : 'none'} />{isFav ? 'Saved' : 'Save'}</Button>
+      </div></div>
     <div className="detail"><div className="stack-lg">
       <div className="hero-media"><TemplateThumb style={t.thumbnailStyle} accent={t.accent} src={api.assetUrl(t.thumbnailAssetId)} alt={`${t.name} preview`} /></div>
       {t.screenshotAssetIds.length > 0 && <div className="grid grid-3">{t.screenshotAssetIds.map((s) => <img key={s} className="thumb card" src={api.assetUrl(s)!} alt={`${t.name} screenshot`} loading="lazy" />)}</div>}
       <section><h2>About this template</h2><p className="prose" style={{ marginTop: 10 }}>{t.description}</p></section>
       {t.features.length > 0 && <section><h2>What’s included</h2><ul className="feature-list" style={{ marginTop: 12 }}>{t.features.map((f) => <li key={f}><Check size={16} />{f}</li>)}</ul></section>}
       {t.screens.length > 0 && <section><h3>Pages & screens</h3><div className="row-sm wrap" style={{ marginTop: 10 }}>{t.screens.map((s) => <span className="tag" key={s}>{s}</span>)}</div></section>}
-      <Card><CardHeader title="Before you start" description="Know what you’ll need — and what isn’t included." /><div className="card-body stack">
+      <Card><CardHeader title="Before you start" description="Requirements, external services, and what is not included." /><div className="card-body stack">
         {t.requirements.length > 0 && <KeyValue items={[['Requirements', t.requirements.join(' · ')]]} />}
         {t.integrations.length > 0 && <div><h4 style={{ marginBottom: 8 }}>Third-party services</h4>{t.integrations.map((i) => <div key={i.name} className="row-sm" style={{ padding: '6px 0' }}><KeyRound size={14} className="muted" /><span className="strong">{i.name}</span><span className="muted small">{i.requiresCredentials ? 'You provide credentials' : 'No credentials needed'}{i.note ? ` · ${i.note}` : ''}</span></div>)}</div>}
         {t.requiredEnv.length > 0 && <div><h4 style={{ marginBottom: 8 }}>Environment variables</h4>{t.requiredEnv.map((e) => <div key={e.name} className="row-sm" style={{ padding: '4px 0' }}><code>{e.name}</code>{e.secret && <Badge plain><Lock size={10} style={{ marginRight: 3 }} />Secret</Badge>}<span className="muted small">{e.description}</span></div>)}</div>}
         {t.limitations && <Alert tone="warning" title="Limitations">{t.limitations}</Alert>}</div></Card>
+
+      <Card><CardHeader title="Ratings & reviews" description={reviews.data?.count ? `${reviews.data.average} out of 5 across ${reviews.data.count} review${reviews.data.count === 1 ? '' : 's'}` : 'Be the first to review this template.'} /><div className="card-body stack">
+        {(reviews.data?.items ?? []).map((rv) => (
+          <div key={rv.id} style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+            <div className="row-between"><div className="row-sm"><strong>{rv.authorName}</strong><span className="small muted tabular">{'★'.repeat(rv.rating)}{'☆'.repeat(5 - rv.rating)}</span></div><span className="small muted">{formatDate(rv.createdAt)}</span></div>
+            {rv.title && <div className="strong small" style={{ marginTop: 4 }}>{rv.title}</div>}
+            {rv.body && <p className="text-2 small" style={{ marginTop: 2 }}>{rv.body}</p>}
+          </div>
+        ))}
+        {user ? (
+          <div className="stack-sm">
+            <h4>Leave a review</h4>
+            <div className="row-sm">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`btn btn-sm ${rating >= n ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setRating(n)} aria-label={`Rate ${n} stars`}>{n}★</button>)}</div>
+            <TextField placeholder="Short headline (optional)" value={revTitle} onChange={(e) => setRevTitle(e.target.value)} />
+            <TextAreaField placeholder="Share what worked well or what to watch out for." value={revBody} onChange={(e) => setRevBody(e.target.value)} />
+            <div><Button variant="primary" size="sm" loading={revBusy} onClick={async () => {
+              setRevBusy(true);
+              try { await api.saveTemplateReview(t.slug, { rating, title: revTitle, body: revBody }); setRevTitle(''); setRevBody(''); reviews.reload(); toast.success('Review saved'); }
+              catch (e) { toast.error('Could not save review', errMsg(e)); } finally { setRevBusy(false); }
+            }}>Submit review</Button></div>
+          </div>
+        ) : <p className="small muted"><Link to="/login">Sign in</Link> to post a review.</p>}
+      </div></Card>
     </div>
     <aside className="stack"><Card pad><div className="stack">
       <div><div className="price">{priceLabel(t)}</div>{t.access === 'paid' && <div className="small muted">One-off purchase · unlimited projects</div>}{t.access === 'free' && <div className="small muted">No payment needed to create a project</div>}</div>
       {cta}{t.entitled && <Alert tone="success">You own this template.</Alert>}
       <hr className="divider" />
-      <KeyValue items={[['Version', t.versionInfo ? `v${t.versionInfo.version}` : '—'], ['Released', t.versionInfo?.releasedAt ? formatDate(t.versionInfo.releasedAt) : '—'], ['Platforms', t.platforms.join(', ') || '—'], ['Built with', t.technologies.join(', ') || '—']]} />
-      <div className="row-sm wrap">{t.docsUrl && <a className="btn btn-secondary btn-sm" href={t.docsUrl} target="_blank" rel="noreferrer noopener"><BookOpen size={14} />Documentation</a>}{t.demoUrl && <a className="btn btn-secondary btn-sm" href={t.demoUrl} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} />Live demo</a>}</div></div></Card>
-      <Card pad><div className="stack-sm"><h4 className="row-sm"><GitBranch size={15} />How editing works</h4><p className="small text-2">You receive your own private repository. {caps.length ? `You can change: ${caps.join(', ').toLowerCase()}.` : ''} {t.capabilities.visualEditor ? 'A visual editor is available.' : 'There is no visual editor — changes are made in code.'}</p></div></Card>
+      <KeyValue items={[...(t.sourceOrg && t.sourceRepo ? [['Source', <code>{t.sourceOrg}/{t.sourceRepo}</code>] as [string, any]] : []), ['Version', t.versionInfo ? `v${t.versionInfo.version}` : '—'], ['Released', t.versionInfo?.releasedAt ? formatDate(t.versionInfo.releasedAt) : '—'], ['Platforms', t.platforms.join(', ') || '—'], ['Built with', t.technologies.join(', ') || '—']]} />
+      <div className="row-sm wrap">
+        {t.docsUrl && <a className="btn btn-secondary btn-sm" href={t.docsUrl} target="_blank" rel="noreferrer noopener">{t.docsUrl.includes('github.com') ? <GitBranch size={14} /> : <BookOpen size={14} />}{t.docsUrl.includes('github.com') ? 'View on GitHub' : 'Documentation'}</a>}
+        {t.demoUrl && <Button size="sm" onClick={() => { setDemoOpen(true); void api.trackEvent({ eventType: 'demo.open', templateId: t.id }).catch(() => undefined); }}><Eye size={14} />Preview demo</Button>}
+        {t.demoUrl && <a className="btn btn-ghost btn-sm" href={t.demoUrl} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} />Open</a>}
+      </div></div></Card>
+      <Card pad><div className="stack-sm"><h4 className="row-sm"><GitBranch size={15} />How editing works</h4><p className="small text-2">You receive your own private repository. {caps.length ? `You can change: ${caps.join(', ').toLowerCase()}.` : ''} {t.capabilities.visualEditor ? 'A visual editor is available.' : 'Changes are made directly in code.'}</p></div></Card>
       {t.versionInfo?.notes && <Card pad><div className="stack-sm"><h4 className="row-sm"><Info size={15} />Release notes</h4><p className="small text-2" style={{ whiteSpace: 'pre-wrap' }}>{t.versionInfo.notes}</p>{t.versionInfo.breakingChanges && <Alert tone="warning" title="Breaking changes">{t.versionInfo.breakingChanges}</Alert>}</div></Card>}
     </aside></div>
+
+    {demoOpen && t.demoUrl && (
+      <Modal open onClose={() => setDemoOpen(false)} title={`${t.name} live preview`} size="lg" footer={<><a className="btn btn-secondary" href={t.demoUrl} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} />Open in new tab</a><Button variant="primary" onClick={() => setDemoOpen(false)}>Close</Button></>}>
+        <div className="stack-sm">
+          <p className="small muted">Sandboxed preview of <code>{t.demoUrl}</code>. Some sites block embedding; use “Open in new tab” if blank.</p>
+          <iframe src={t.demoUrl} title={`${t.name} demo`} sandbox="allow-scripts allow-same-origin" style={{ width: '100%', height: 420, border: '1px solid var(--border)', borderRadius: 'var(--radius)' }} />
+        </div>
+      </Modal>
+    )}
+
+    {leadOpen && (
+      <Modal open onClose={() => setLeadOpen(false)} title={`Request a quote: ${t.name}`} footer={<><Button onClick={() => setLeadOpen(false)}>Cancel</Button><Button variant="primary" disabled={!lead.name || !lead.email} onClick={async () => {
+        try { await api.submitLead({ templateId: t.id, ...lead }); setLeadOpen(false); toast.success('Enquiry sent', `Our sales team will follow up at ${lead.email}.`); }
+        catch (e) { toast.error('Could not submit enquiry', errMsg(e)); }
+      }}>Send enquiry</Button></>}>
+        <div className="stack">
+          <TextField label="Full name" required value={lead.name} onChange={(e) => setLead({ ...lead, name: e.target.value })} />
+          <TextField label="Work email" type="email" required value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} />
+          <div className="grid grid-2"><TextField label="Company" value={lead.company} onChange={(e) => setLead({ ...lead, company: e.target.value })} /><TextField label="Phone" value={lead.phone} onChange={(e) => setLead({ ...lead, phone: e.target.value })} /></div>
+          <TextAreaField label="Project requirements" value={lead.message} onChange={(e) => setLead({ ...lead, message: e.target.value })} placeholder="Timeline, team size, custom integrations…" />
+          <p className="small muted">Prefer email? Contact <a href={`mailto:${config.brand.supportEmail}`}>{config.brand.supportEmail}</a>.</p>
+        </div>
+      </Modal>
+    )}
   </div></div>;
 }

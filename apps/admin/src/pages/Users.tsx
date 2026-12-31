@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Lock, Plus, Search, ShieldCheck } from 'lucide-react';
-import { ALL_PERMISSIONS, groupPermissions, PERMISSIONS } from '@solucien/permissions';
+import { Download, Lock, Plus, Search, ShieldCheck } from 'lucide-react';
+import { groupPermissions, PERMISSIONS } from '@solucien/permissions';
 import { formatDate, relativeTime, titleCase } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
 import type { AdminUser, RoleDto } from '@solucien/types';
 import { Alert, Avatar, Badge, Button, Card, CardHeader, Checkbox, DataTable, EmptyState, ErrorState, Modal, PageHeader, Pagination, SearchInput, SelectField, StatusBadge, TextField, useAsync, useDebounced, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
+import { downloadCsv } from '../csv';
 
 export function UsersPage() {
   const { can, user: me } = useAuth(); const toast = useToast(); const [q, setQ] = useState(''); const [role, setRole] = useState(''); const [page, setPage] = useState(1); const dq = useDebounced(q);
@@ -20,7 +21,8 @@ export function UsersPage() {
   };
   return (
     <div className="stack-lg">
-      <PageHeader title="Users" description="Customers and staff. Changing a role or suspending an account signs the person out everywhere." />
+      <PageHeader title="Users" description="Customers and staff. Changing a role or suspending an account signs the person out everywhere."
+        actions={<Button size="sm" disabled={!list.data?.data?.length} onClick={() => downloadCsv('solucien-users.csv', ['ID', 'Name', 'Email', 'Role', 'Status', 'Verified', 'Projects', 'Created'], (list.data?.data ?? []).map((u) => [u.id, u.name, u.email, u.role, u.status, u.emailVerifiedAt ? 'yes' : 'no', u.projectCount ?? 0, u.createdAt]))}><Download size={14} />Export CSV</Button>} />
       <Card>
         <div className="card-header" style={{ flexWrap: 'wrap' }}><div style={{ width: 300, maxWidth: '100%' }}><SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search name or email" /></div>
           <div style={{ width: 200 }}><SelectField aria-label="Role" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }}><option value="">All roles</option>{roleList.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</SelectField></div></div>
@@ -53,13 +55,12 @@ export function RolesPage() {
   return (
     <div className="stack-lg">
       <PageHeader title="Roles & permissions" description="Permissions are enforced on the server for every request. Changes apply immediately." actions={manage && <Button variant="primary" onClick={() => setCreating(true)}><Plus size={16} />New role</Button>} />
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(220px, 280px) minmax(0, 1fr)', alignItems: 'start' }}>
+      <div className="roles-layout">
         <Card><div className="stack-sm" style={{ padding: 8 }}>{data.roles.map((r) => <button key={r.id} className={`nav-item ${r.id === role.id ? 'active' : ''}`} style={{ color: 'var(--text)', background: r.id === role.id ? 'var(--primary-soft)' : 'transparent', border: 0, font: 'inherit', cursor: 'pointer', justifyContent: 'space-between' }} onClick={() => { setSel(r.id); setDraft(null); }}><span className="row-sm"><ShieldCheck size={16} />{r.label}</span><span className="small muted">{r.userCount}</span></button>)}</div></Card>
         <Card><CardHeader title={role.label} description={role.description} actions={fixed ? <Badge plain><Lock size={12} style={{ marginRight: 4 }} />Fixed</Badge> : role.isSystem ? <Badge plain>System role</Badge> : <Badge tone="primary" plain>Custom</Badge>} />
           <div className="card-body">
             {fixed && <Alert tone="info">The super admin role always holds every permission and cannot be edited.</Alert>}
-            {Object.entries(groups).map(([g, ps]) => <div className="perm-group" key={g}><h4>{g.replace('_', ' ')}</h4><div className="perm-grid">{ps.map((p) => <Checkbox key={p} checked={has(p)} onChange={(v) => !fixed && manage && toggle(p, v)}><span title={p}>{PERMISSIONS[p]}</span></Checkbox>)}</div></div>)}
-            <span hidden>{ALL_PERMISSIONS.length}</span></div>
+            {Object.entries(groups).map(([g, ps]) => <div className="perm-group" key={g}><h4>{g.replace('_', ' ')}</h4><div className="perm-grid">{ps.map((p) => <Checkbox key={p} checked={has(p)} onChange={(v) => !fixed && manage && toggle(p, v)}><span title={p}>{PERMISSIONS[p]}</span></Checkbox>)}</div></div>)}</div>
           {manage && !fixed && <div className="card-footer row" style={{ justifyContent: 'flex-end' }}>{draft && <Button onClick={() => setDraft(null)}>Discard</Button>}<Button variant="primary" loading={busy} disabled={!draft} onClick={save}>Save permissions</Button></div>}</Card>
       </div>
       <Modal open={creating} onClose={() => { setCreating(false); setIdTouched(false); }} title="New custom role" footer={<><Button onClick={() => { setCreating(false); setIdTouched(false); }}>Cancel</Button><Button variant="primary" loading={busy} disabled={!/^[a-z][a-z0-9_]{2,30}$/.test(nr.id) || nr.label.length < 2} onClick={create}>Create role</Button></>}>

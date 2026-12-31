@@ -7,6 +7,7 @@ import { newId } from '@solucien/utils';
 import type { PublicConfig } from '@solucien/config';
 import { Routes, HttpError, badRequest, conflict, forbidden, notFound, unauthorized, created } from '../http';
 import type { AppContext } from '../context';
+import { ensureReferralCode } from './growth';
 
 const email = z.string().trim().toLowerCase().email().max(200);
 const password = z.string().min(1).max(200).superRefine((v, ctx) => { const p = passwordProblem(v); if (p) ctx.addIssue({ code: 'custom', message: p }); });
@@ -49,10 +50,18 @@ export function authRoutes(c: AppContext): Routes {
 
   // ---------- register / login ----------
   r.add({ method: 'POST', path: '/auth/register', summary: 'Create a customer account', tag: 'Auth', auth: 'public', rateLimit: { max: 10, timeWindow: '1 minute' },
-    body: z.object({ name: z.string().trim().min(1).max(80), email, password }), handler: async ({ body, req }) => {
+    body: z.object({ name: z.string().trim().min(1).max(80), email, password, referralCode: z.string().trim().max(32).optional() }), handler: async ({ body, req }) => {
       if (Users.find({ email: body.email })) throw conflict('An account with this email already exists. Try signing in.', 'EMAIL_TAKEN');
       const id = newId('usr');
       Users.insert({ id, email: body.email, name: body.name, passwordHash: await hashPassword(body.password), role: 'user', status: 'active', failedLogins: 0, createdAt: now(), updatedAt: now() });
+      ensureReferralCode(c, id);
+      if (body.referralCode) {
+        const referrer = c.db.prepare("SELECT id FROM users WHERE referral_code = ? AND status = 'active'").get(body.referralCode.toUpperCase()) as { id: string } | undefined;
+        if (referrer && referrer.id !== id) {
+          c.db.prepare('INSERT OR IGNORE INTO referrals (id, referrer_id, referred_user_id, code, status, reward_minor, currency, created_at) VALUES (?,?,?,?,?,0,?,?)')
+            .run(newId('ref'), referrer.id, id, body.referralCode.toUpperCase(), 'pending', c.settings.regional().defaultCurrency, now());
+        }
+      }
       const u = Users.get(id);
       c.audit.record({ id, email: body.email }, req, { action: 'auth.registered', entityType: 'user', entityId: id });
       await sendVerification(u);
@@ -69,6 +78,11 @@ export function authRoutes(c: AppContext): Routes {
       throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
     }
     if (u.status === 'suspended') throw new HttpError(403, 'ACCOUNT_SUSPENDED', 'This account has been suspended. Contact support.');
+    if (u.totpEnabledAt) {
+      Users.update(u.id, { failedLogins: 0, lockedUntil: null });
+      const challengeToken = issueToken(u.id, 'mfa_challenge', 5 * 60_000);
+      return { mfaRequired: true as const, challengeToken, user: { email: u.email, name: u.name } };
+    }
     Users.update(u.id, { failedLogins: 0, lockedUntil: null, lastLoginAt: now() });
     if (c.rbac.permissionsFor(u.role).includes('admin.access') || c.rbac.permissionsFor(u.role).includes('*')) c.audit.record(u, req, { action: 'auth.login', entityType: 'user', entityId: u.id });
     return authResult(Users.get(u.id), req);

@@ -2,6 +2,7 @@ import { now } from '@solucien/database';
 import type { JobStage } from '@solucien/types';
 import type { AppContext } from '../context';
 import { ProvisionError, type RepoInput } from './provisioner';
+import { dispatchUserWebhook } from './webhooks';
 
 export const STAGES: Array<{ key: string; label: string }> = [
   { key: 'validate', label: 'Validating request' },
@@ -97,6 +98,7 @@ export class JobRunner {
     const input: RepoInput = {
       projectId: project.id, repoName: project.repoName, projectName: project.name, templateName: template.name, version: version.version,
       org: version.sourceOrg, repo: version.sourceRepo, commitSha: version.commitSha, attempt: job.attempts, config: project.config ?? {},
+      githubUsername: project.githubUsername ?? null,
     };
     try {
       for (const s of stages) {
@@ -115,7 +117,12 @@ export class JobRunner {
             case 'repository': { const r = await c.provisioner.createRepository(input, abort.signal); c.t.projects.update(project.id, { repoUrl: r.url, repoFullName: r.fullName, mode: c.provisioner.mode, updatedAt: now() }); break; }
             case 'template': await c.provisioner.pushTemplate(input, abort.signal); break;
             case 'configuration': await c.provisioner.applyConfiguration(input, abort.signal); break;
-            case 'finalize': break;
+            case 'finalize': {
+              if (project.githubUsername && project.repoFullName && c.provisioner.addCollaborator) {
+                await c.provisioner.addCollaborator(project.repoFullName, project.githubUsername, abort.signal);
+              }
+              break;
+            }
           }
         } catch (e) { s.status = 'failed'; s.finishedAt = now(); this.save(jobId, stages, s.key); throw e; }
         s.status = 'done'; s.finishedAt = now(); this.save(jobId, stages, s.key);
@@ -130,9 +137,11 @@ export class JobRunner {
     c.t.jobs.update(jobId, { status: 'succeeded', finishedAt: now(), updatedAt: now() });
     c.db.prepare("UPDATE projects SET status = 'ready', updated_at = ?, last_activity_at = ? WHERE id = ? AND status != 'archived'").run(now(), now(), project.id);
     const freshProject = c.t.projects.get(project.id)!;
+    try { c.db.prepare('INSERT INTO analytics_events (id, event_type, template_id, project_id, user_id, created_at) VALUES (?,?,?,?,?,?)').run(`evt_${project.id}_ready`, 'project.ready', project.templateId, project.id, freshProject.ownerId, now()); } catch { /* ignore */ }
     c.audit.record(null, null, { action: 'project.provisioned', entityType: 'project', entityId: project.id, meta: { jobId, attempts: job.attempts } });
     await c.notify.notify(freshProject.ownerId, { type: 'project_ready', title: `“${freshProject.name}” is ready`, body: `Your ${template.name} project finished provisioning.`, link: `/projects/${project.id}` },
       { template: 'project_ready', vars: { project: freshProject.name, template: template.name, link: `${c.env.WEB_URL}/projects/${project.id}` } });
+    void dispatchUserWebhook(c, freshProject.ownerId, 'project.ready', { projectId: project.id, name: freshProject.name, repoUrl: freshProject.repoUrl, template: template.slug });
   }
 
   private async fail(jobId: string, e: unknown) {
@@ -145,9 +154,11 @@ export class JobRunner {
     c.t.jobs.update(jobId, { status: 'failed', errorCode: code, errorMessage: message, finishedAt: now(), updatedAt: now() });
     const project = c.t.projects.get(job.projectId)!;
     c.db.prepare("UPDATE projects SET status = 'failed', updated_at = ? WHERE id = ? AND status != 'archived'").run(now(), project.id);
+    try { c.db.prepare('INSERT INTO analytics_events (id, event_type, template_id, project_id, user_id, created_at) VALUES (?,?,?,?,?,?)').run(`evt_${project.id}_${Date.now()}_fail`, 'project.failed', project.templateId, project.id, project.ownerId, now()); } catch { /* ignore */ }
     c.audit.record(null, null, { action: 'project.provisioning_failed', entityType: 'project', entityId: project.id, meta: { jobId, code, attempts: job.attempts } });
     await c.notify.notify(project.ownerId, { type: 'provisioning_failed', title: `Provisioning failed for “${project.name}”`, body: message, link: `/projects/${project.id}` },
       { template: 'provisioning_failed', vars: { project: project.name, link: `${c.env.WEB_URL}/projects/${project.id}` } });
+    void dispatchUserWebhook(c, project.ownerId, 'project.failed', { projectId: project.id, name: project.name, errorCode: code, errorMessage: message });
   }
 
   private finishCancelled(jobId: string, projectId: string) {
