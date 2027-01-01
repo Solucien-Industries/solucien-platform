@@ -16,6 +16,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /repo/node_modules ./node_modules
 COPY --from=build --chown=node:node /repo/apps/api/node_modules ./apps/api/node_modules
 COPY --from=build --chown=node:node /repo/apps/api/dist ./apps/api/dist
+COPY --from=build --chown=node:node /repo/apps/api/assets ./apps/api/assets
 WORKDIR /app/apps/api/dist
 ENV NODE_ENV=production PORT=4000 DATABASE_PATH=/data/solucien.sqlite
 USER node

@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Globe } from 'lucide-react';
 
-export type Locale = 'en' | 'af';
+export type Locale = 'en' | 'af' | 'fr';
+
+const LOCALE_LABELS: Record<Locale, string> = { en: 'English', af: 'Afrikaans', fr: 'Français' };
 
 const DICT: Record<Locale, Record<string, string>> = {
   en: {
@@ -144,6 +146,76 @@ const DICT: Record<Locale, Record<string, string>> = {
     'mfa.subtitle': 'Voer die 6-syferkode vanaf jou verifikasie-app of ’n herstelkode in.',
     'mfa.verify': 'Verifieer & meld aan',
   },
+  fr: {
+    'nav.marketplace': 'Catalogue',
+    'nav.browseAll': 'Tout parcourir',
+    'nav.saved': 'Enregistrés',
+    'nav.myProjects': 'Mes projets',
+    'nav.plans': 'Offres & équipes',
+    'nav.help': 'Aide',
+    'nav.about': 'À propos',
+    'nav.billing': 'Facturation',
+    'nav.signIn': 'Connexion',
+    'nav.getStarted': 'Commencer',
+    'nav.signOut': 'Déconnexion',
+    'nav.account': 'Compte & sécurité',
+    'nav.menu': 'Menu',
+    'hero.title': 'Partez d’une base éprouvée.',
+    'hero.lead': 'Des dépôts vérifiés et versionnés, déployés dans votre propre espace privé avec documentation de mise en route et limites clairement indiquées.',
+    'hero.searchPlaceholder': 'Rechercher des modèles, ex. réservation, boutique, tableau de bord',
+    'hero.search': 'Rechercher',
+    'section.featured': 'Modèles à la une',
+    'section.featuredSub': 'Une sélection de bases prêtes à l’emploi de notre catalogue actif.',
+    'section.recent': 'Publiés récemment',
+    'section.recentSub': 'Derniers ajouts et versions vérifiées.',
+    'section.viewAll': 'Voir tout',
+    'section.browseAll': 'Tout parcourir',
+    'catalogue.all': 'Tous les modèles',
+    'catalogue.filters': 'Filtres',
+    'catalogue.clear': 'Effacer',
+    'catalogue.emptyTitle': 'Aucun modèle correspondant',
+    'catalogue.emptyDesc': 'Essayez de retirer un filtre ou d’élargir votre recherche.',
+    'saved.title': 'Modèles enregistrés',
+    'saved.desc': 'Les modèles que vous avez mis de côté pour y revenir ou les lancer plus tard.',
+    'saved.emptyTitle': 'Aucun modèle enregistré',
+    'saved.emptyDesc': 'Cliquez sur Enregistrer sur une page de modèle pour le retrouver rapidement ici.',
+    'saved.browse': 'Parcourir les modèles',
+    'saved.remove': 'Retirer',
+    'projects.title': 'Mes projets',
+    'projects.desc': 'Tous les projets que vous possédez ou auxquels vous êtes invité.',
+    'projects.new': 'Nouveau projet',
+    'projects.all': 'Tous les espaces',
+    'projects.personal': 'Personnel',
+    'projects.emptyTitle': 'Aucun projet pour le moment',
+    'projects.emptyDesc': 'Choisissez un modèle et nous préparerons votre dépôt privé.',
+    'checklist.title': 'Liste de mise en route',
+    'checklist.desc': 'Suivez vos étapes de lancement, du clonage à la mise en production.',
+    'checklist.cloned': 'Cloner votre dépôt privé en local',
+    'checklist.env': 'Copier .env.example et ajouter les identifiants requis',
+    'checklist.team': 'Inviter des collaborateurs ou associer un espace d’équipe',
+    'checklist.deployed': 'Déployer via Vercel, Netlify, Render ou Cloudflare',
+    'checklist.verified': 'Vérifier les contrôles de santé et le routage du domaine',
+    'account.title': 'Compte & sécurité',
+    'account.tabSecurity': 'Profil & sécurité',
+    'account.tabPrivacy': 'Confidentialité & POPIA',
+    'account.tabDeveloper': 'Clés API & parrainage',
+    'account.tabPush': 'Mobile & notifications',
+    'account.scopes': 'Portées',
+    'account.logs': 'Journaux de livraison',
+    'account.noDeliveries': 'Aucune tentative de livraison enregistrée pour le moment.',
+    'common.view': 'Voir',
+    'common.free': 'Gratuit au départ',
+    'common.contactSales': 'Contacter les ventes',
+    'common.save': 'Enregistrer',
+    'common.cancel': 'Annuler',
+    'common.close': 'Fermer',
+    'common.delete': 'Supprimer',
+    'common.loading': 'Chargement…',
+    'common.dismiss': 'Fermer',
+    'mfa.title': 'Double authentification',
+    'mfa.subtitle': 'Saisissez le code à 6 chiffres de votre application d’authentification ou un code de récupération.',
+    'mfa.verify': 'Vérifier et se connecter',
+  },
 };
 
 const KEY = 'sl-locale';
@@ -151,7 +223,7 @@ const Ctx = createContext<{ locale: Locale; setLocale: (l: Locale) => void; t: (
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(() => {
-    try { const s = localStorage.getItem(KEY); if (s === 'af' || s === 'en') return s; } catch { /* ignore */ }
+    try { const s = localStorage.getItem(KEY); if (s === 'af' || s === 'fr' || s === 'en') return s; } catch { /* ignore */ }
     return 'en';
   });
   const setLocale = (l: Locale) => {
@@ -176,17 +248,19 @@ export function useI18n() {
 
 export function LocaleToggle({ onSelect }: { onSelect?: (l: Locale) => void }) {
   const { locale, setLocale } = useI18n();
-  const next: Locale = locale === 'en' ? 'af' : 'en';
   return (
-    <button
-      type="button"
-      className="btn btn-ghost btn-sm mono"
-      onClick={() => { setLocale(next); onSelect?.(next); }}
-      aria-label={`Switch language to ${next === 'af' ? 'Afrikaans' : 'English'}`}
-      title={next === 'af' ? 'Skakel oor na Afrikaans' : 'Switch to English'}
-      style={{ padding: '0 8px', gap: 5 }}
-    >
-      <Globe size={14} />{locale.toUpperCase()}
-    </button>
+    <label className="btn btn-ghost btn-sm mono" style={{ padding: '0 6px 0 8px', gap: 4, cursor: 'pointer' }} title="Select language">
+      <Globe size={14} aria-hidden />
+      <select
+        aria-label="Language"
+        value={locale}
+        onChange={(e) => { const next = e.target.value as Locale; setLocale(next); onSelect?.(next); }}
+        style={{ border: 0, background: 'transparent', color: 'inherit', font: 'inherit', fontSize: 12, cursor: 'pointer', outline: 'none', paddingRight: 2 }}
+      >
+        {(Object.keys(LOCALE_LABELS) as Locale[]).map((code) => (
+          <option key={code} value={code} style={{ color: 'var(--text)', background: 'var(--surface)' }}>{code.toUpperCase()}</option>
+        ))}
+      </select>
+    </label>
   );
 }

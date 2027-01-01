@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { hashPassword } from '@solucien/auth/server';
 import { passwordProblem } from '@solucien/auth';
 import { now } from '@solucien/database';
@@ -22,6 +25,7 @@ export async function bootstrap(c: AppContext) {
   }
   if (env.SEED_DEMO_DATA && !c.settings.get('demoSeeded', false)) { await seedDemo(c); c.settings.set('demoSeeded', true, null); c.log.info('demo data seeded'); }
   if (env.SEED_DEMO_DATA && !c.settings.get('solucienOrgReposSeeded', false)) { seedOrgRepos(c); c.settings.set('solucienOrgReposSeeded', true, null); c.log.info('Solucien-Industries repositories seeded'); }
+  if (env.SEED_DEMO_DATA && !c.settings.get('templatePreviewsSeeded', false)) { seedTemplatePreviews(c); c.settings.set('templatePreviewsSeeded', true, null); c.log.info('template preview images seeded'); }
   if (!c.settings.get('growthSeeded', false)) { seedGrowthDefaults(c); c.settings.set('growthSeeded', true, null); c.log.info('plans, help articles, and announcements seeded'); }
 }
 
@@ -418,5 +422,28 @@ export function seedOrgRepos(c: AppContext) {
     t.templates.update(id, { currentVersionId: vid });
     t.audit.insert({ id: newId('aud'), actorId: editorId, actorEmail: editorEmail, action: 'template.created', entityType: 'template', entityId: id, after: { name: r.name, source: `Solucien-Industries/${r.repo}` }, createdAt: r.pushedAt });
     t.audit.insert({ id: newId('aud'), actorId: publisherId, actorEmail: publisherEmail, action: 'template.publish', entityType: 'template', entityId: id, after: { status: 'published', commitSha: r.commitSha }, createdAt: r.pushedAt });
+  }
+}
+
+export function seedTemplatePreviews(c: AppContext) {
+  const dir = resolve(dirname(fileURLToPath(import.meta.url)), '../assets/previews');
+  if (!existsSync(dir)) return;
+  const adminId = c.t.users.find({ role: 'super_admin' })?.id ?? null;
+  const ts = now();
+  const files = readdirSync(dir).filter((f) => f.endsWith('.jpg') || f.endsWith('.png') || f.endsWith('.webp'));
+  const findTpl = c.db.prepare('SELECT id, thumbnail_asset_id FROM templates WHERE slug = ?');
+  const insertAsset = c.db.prepare('INSERT OR IGNORE INTO assets (id, filename, mime, size, sha256, data, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const setThumb = c.db.prepare('UPDATE templates SET thumbnail_asset_id = ?, updated_at = ? WHERE id = ? AND thumbnail_asset_id IS NULL');
+  for (const file of files) {
+    const ext = file.slice(file.lastIndexOf('.'));
+    const slug = file.slice(0, -ext.length);
+    const tpl = findTpl.get(slug) as { id: string; thumbnail_asset_id: string | null } | undefined;
+    if (!tpl || tpl.thumbnail_asset_id) continue;
+    const data = readFileSync(join(dir, file));
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    const sha256 = createHash('sha256').update(data).digest('hex');
+    const assetId = `ast_prev_${slug}`;
+    insertAsset.run(assetId, file, mime, data.length, sha256, data, adminId, ts);
+    setThumb.run(assetId, ts, tpl.id);
   }
 }

@@ -28,6 +28,7 @@ test('failed provisioning can be retried without duplicating the repository', as
   await page.getByLabel('Email').fill('customer@solucien.test');
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/templates/corporate-website/start');
   await page.getByLabel(/project name/i).fill('Fail Once Co');
   await page.getByLabel(/business name/i).fill('Fail Once Co');
@@ -42,6 +43,7 @@ test('checkout with a sandbox payment unlocks a paid template', async ({ page })
   await page.getByLabel('Email').fill('customer@solucien.test');
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/checkout?template=storefront-commerce');
   await page.getByRole('button', { name: /^Pay / }).click();
   await page.getByRole('button', { name: /simulate successful payment/i }).click();

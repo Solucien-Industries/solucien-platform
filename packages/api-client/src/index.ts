@@ -86,7 +86,7 @@ export class ApiClient {
   mfaSetup() { return this.send<T.MfaSetupResult>('POST', '/auth/mfa/setup'); }
   mfaEnable(code: string) { return this.send<{ enabled: boolean; recoveryCodes: string[] }>('POST', '/auth/mfa/enable', { code }); }
   mfaDisable(body: { password?: string; code?: string }) { return this.send<{ enabled: boolean }>('POST', '/auth/mfa/disable', body); }
-  setLocale(locale: 'en' | 'af') { return this.send<{ locale: 'en' | 'af' }>('PATCH', '/auth/me/locale', { locale }); }
+  setLocale(locale: 'en' | 'af' | 'fr') { return this.send<{ locale: 'en' | 'af' | 'fr' }>('PATCH', '/auth/me/locale', { locale }); }
   exportAccountData() { return this.get<Record<string, unknown>>('/auth/me/export'); }
   deleteAccount(body: { confirm: 'DELETE'; password?: string }) { return this.send<{ ok: true; deletedAt: string }>('POST', '/auth/me/delete', body); }
 

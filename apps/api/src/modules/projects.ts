@@ -23,7 +23,7 @@ export function projectDtoFactory(c: AppContext) {
     const out: Project = {
       id: p.id, name: p.name, ownerId: p.ownerId, templateId: p.templateId, templateName: tpl?.name ?? 'Unknown template', templateSlug: tpl?.slug ?? '', templateVersionId: p.templateVersionId,
       versionLabel: p.versionLabel, commitSha: p.commitSha, status: p.status, repoUrl: p.repoUrl, repoFullName: p.repoFullName, mode: p.mode, githubUsername: p.githubUsername ?? null, teamId: p.teamId ?? null, checklist: p.checklist && typeof p.checklist === 'object' ? p.checklist : {}, createdAt: p.createdAt, updatedAt: p.updatedAt,
-      lastActivityAt: p.lastActivityAt, myRole: opts.role ?? 'owner', accent: tpl?.accent, thumbnailStyle: tpl?.thumbnailStyle,
+      lastActivityAt: p.lastActivityAt, myRole: opts.role ?? 'owner', accent: tpl?.accent, thumbnailStyle: tpl?.thumbnailStyle, thumbnailAssetId: tpl?.thumbnailAssetId ?? null,
     };
     if (opts.owner) { const o = c.t.users.get(p.ownerId); out.ownerName = o?.name; out.ownerEmail = o?.email; }
     if (opts.includeConfig) out.config = p.config; else out.configRedacted = true;

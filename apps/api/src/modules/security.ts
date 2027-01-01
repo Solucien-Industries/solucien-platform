@@ -120,10 +120,10 @@ export function securityRoutes(c: AppContext): Routes {
     },
   });
 
-  // ========== Locale preference (en / af) ==========
+  // ========== Locale preference (en / af / fr) ==========
   r.add({
     method: 'PATCH', path: '/auth/me/locale', summary: 'Update display language preference', tag: 'Auth',
-    body: z.object({ locale: z.enum(['en', 'af']) }),
+    body: z.object({ locale: z.enum(['en', 'af', 'fr']) }),
     handler: ({ user, body }) => {
       Users.update(user.id, { locale: body.locale, updatedAt: now() });
       return { locale: body.locale };

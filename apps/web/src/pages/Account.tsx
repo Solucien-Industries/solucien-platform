@@ -86,7 +86,12 @@ export function AccountPage() {
           <TextField label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
           <TextField label="Email" value={user.email} disabled help={user.emailVerified ? 'Verified' : 'Not verified yet. Check your inbox.'} />
           <div className="row wrap"><Button variant="primary" loading={busy} disabled={!name.trim() || name === user.name} onClick={saveName}>Save</Button>
-            <Button variant="secondary" onClick={async () => { const next = locale === 'en' ? 'af' : 'en'; setLocale(next); await api.setLocale(next).catch(() => undefined); toast.success(`Language: ${next === 'af' ? 'Afrikaans' : 'English'}`); }}>Language: {locale.toUpperCase()}</Button></div>
+            <select className="select" style={{ width: 150 }} aria-label="Language" value={locale} onChange={async (e) => {
+              const next = e.target.value as 'en' | 'af' | 'fr';
+              setLocale(next);
+              await api.setLocale(next).catch(() => undefined);
+              toast.success(`Language: ${next === 'af' ? 'Afrikaans' : next === 'fr' ? 'Français' : 'English'}`);
+            }}><option value="en">English</option><option value="af">Afrikaans</option><option value="fr">Français</option></select></div>
         </div></Card>
 
         <Card><CardHeader title="Two-factor sign-in (TOTP)" description="Protect your account with an authenticator app and one-time recovery codes." /><div className="card-body stack">

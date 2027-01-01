@@ -221,6 +221,10 @@ describe('17-item roadmap end-to-end verification', () => {
     const loc = await a.call('PATCH', '/auth/me/locale', { token: cust, body: { locale: 'af' } });
     expect(loc.status).toBe(200);
     expect(loc.data.locale).toBe('af');
+    const locFr = await a.call('PATCH', '/auth/me/locale', { token: cust, body: { locale: 'fr' } });
+    expect(locFr.status).toBe(200);
+    expect(locFr.data.locale).toBe('fr');
+    expect((await a.call('PATCH', '/auth/me/locale', { token: cust, body: { locale: 'xx' } })).status).toBe(422);
   });
 
   it('15, 16, 17. support tickets, help/announcements, API keys/webhooks SSRF guard, and push subs', async () => {

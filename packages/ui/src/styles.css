@@ -426,7 +426,7 @@ code { background: var(--surface-3); padding: 2px 6px; border-radius: 5px; borde
 .menu a, .menu button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border: 0; background: none; border-radius: 5px; font: inherit; font-size: 13px; color: var(--text); text-align: left; cursor: pointer; text-decoration: none; transition: background 0.12s var(--ease-out); }
 .menu a:hover, .menu button:hover { background: var(--surface-2); text-decoration: none; }
 .menu hr { border: 0; height: 1px; background: var(--border); margin: 5px 0; }
-.thumb { display: block; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; border-radius: inherit; background: var(--surface-2); }
+.thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: inherit; background: var(--surface-2); }
 .bar-chart text, .line-chart text { fill: var(--text-3); font-size: 9.5px; font-family: var(--mono); }
 
 /* shared application shell (admin) */

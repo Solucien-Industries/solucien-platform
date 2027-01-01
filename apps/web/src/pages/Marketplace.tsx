@@ -32,7 +32,7 @@ export function Home() {
       <div className="hero-eyebrow">{config.sourceOrg} · Software Catalogue</div>
       <h1>{config.brand.tagline.replace(/\.$/, '') === 'Production-ready foundations for software teams' ? t('hero.title') : config.brand.tagline}</h1>
       <p className="lead">{t('hero.lead')}</p>
-      <form className="hero-search" onSubmit={go} role="search"><div className="input-group"><Search size={17} /><input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('hero.searchPlaceholder')} aria-label="Search templates" /></div><Button type="submit" variant="primary">{t('hero.search')}</Button></form>
+      <form className="hero-search" onSubmit={go} role="search"><div className="input-group"><Search size={17} /><input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('hero.searchPlaceholder')} aria-label="Search templates" /></div><Button type="submit" variant="primary">{t('hero.search')}</Button></form>
       {home.data && <div className="chip-row">{home.data.categories.slice(0, 8).map((c) => <Link key={c.value} className="pill" to={`/templates?category=${encodeURIComponent(c.value)}`}>{c.value}<span className="pill-count">{c.count}</span></Link>)}</div>}
       <div className="trust">
         <div><span className="trust-num">01</span><div><strong>Reviewed before release</strong><span>Every entry passes security, dependency, and documentation checks.</span></div></div>

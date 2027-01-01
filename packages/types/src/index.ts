@@ -9,7 +9,7 @@ export interface ApiErrorBody { error: { code: string; message: string; details?
 export interface SessionUser {
   id: string; email: string; name: string; role: string; status: 'active' | 'suspended';
   emailVerified: boolean; permissions: string[]; avatarUrl: string | null; createdAt: string;
-  mfaEnabled?: boolean; locale?: 'en' | 'af'; referralCode?: string | null;
+  mfaEnabled?: boolean; locale?: 'en' | 'af' | 'fr'; referralCode?: string | null;
 }
 export interface AuthResult { token: string; expiresAt: string; user: SessionUser; mfaRequired?: false }
 export interface MfaChallengeResult { mfaRequired: true; challengeToken: string; user: { email: string; name: string } }
@@ -104,7 +104,7 @@ export interface Project {
   templateVersionId: string; versionLabel: string; commitSha: string; status: ProjectStatus; repoUrl: string | null; repoFullName: string | null;
   mode: 'sandbox' | 'live'; githubUsername?: string | null; teamId?: string | null;
   createdAt: string; updatedAt: string; lastActivityAt: string; myRole: 'owner' | 'editor' | 'viewer';
-  config?: Record<string, unknown>; configRedacted?: boolean; checklist?: Record<string, boolean>; accent?: string; thumbnailStyle?: string;
+  config?: Record<string, unknown>; configRedacted?: boolean; checklist?: Record<string, boolean>; accent?: string; thumbnailStyle?: string; thumbnailAssetId?: string | null;
   job?: ProvisioningJob | null; members?: ProjectMember[];
 }
 export interface ProjectMember { userId: string; email: string; name: string; role: 'editor' | 'viewer'; addedAt: string }
