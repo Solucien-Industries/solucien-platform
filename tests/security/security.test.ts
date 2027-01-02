@@ -158,4 +158,32 @@ describe('transport and error hygiene', () => {
       expect(prod.ctx.settings.payments().providers.find((p) => p.id === 'sandbox')?.enabled).toBe(false);
     } finally { await prod.close(); }
   });
+  it('enforces customer API key scopes and denies non-scoped routes', async () => {
+    const custToken = a.tokenFor('customer@solucien.test');
+    const created = await a.call('POST', '/account/api-keys', { token: custToken, body: { name: 'ReadOnlyKey', scopes: ['projects:read'] } });
+    expect(created.status).toBe(201);
+    const key = created.data.key as string;
+    // Allowed: projects:read
+    const listRes = await a.call('GET', '/projects', { headers: { 'x-api-key': key } });
+    expect(listRes.status).toBe(200);
+    // Denied: projects:write
+    const writeRes = await a.call('POST', '/projects', { headers: { 'x-api-key': key, 'idempotency-key': 'idem-key-12345' }, body: { templateSlug: 'corporate-website', name: 'Nope' } });
+    expect(writeRes.status).toBe(403);
+    expect(writeRes.error.code).toBe('INSUFFICIENT_SCOPE');
+    // Denied: billing/payments has no API key scope
+    const payRes = await a.call('GET', '/payments/transactions', { headers: { 'x-api-key': key } });
+    expect(payRes.status).toBe(403);
+    expect(payRes.error.code).toBe('INSUFFICIENT_SCOPE');
+  });
+  it('accepts form-urlencoded PayFast webhooks without 415 and audits invalid signatures', async () => {
+    const res = await a.app.inject({
+      method: 'POST',
+      url: '/api/v1/payments/webhooks/payfast',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'm_payment_id=ord_x&payment_status=COMPLETE&signature=deadbeef',
+    });
+    expect(res.statusCode).toBe(401);
+    const row = a.ctx.db.prepare("SELECT action FROM audit_events WHERE action = 'payment.webhook_invalid_signature' LIMIT 1").get();
+    expect(row).toBeTruthy();
+  });
 });

@@ -62,7 +62,7 @@ export function projectRoutes(c: AppContext): Routes {
     return Object.fromEntries(Object.entries(raw).filter(([k]) => known.has(k)));
   }
 
-  r.add({ method: 'POST', path: '/projects', summary: 'Create a project from a published template', tag: 'Projects', module: mod, rateLimit: { max: 20, timeWindow: '1 minute' },
+  r.add({ method: 'POST', path: '/projects', summary: 'Create a project from a published template', tag: 'Projects', scope: 'projects:write', module: mod, rateLimit: { max: 20, timeWindow: '1 minute' },
     body: z.object({
       templateSlug: z.string().min(1),
       name: z.string().trim().min(2).max(60),
@@ -99,22 +99,22 @@ export function projectRoutes(c: AppContext): Routes {
       return accepted(toProject(c.t.projects.get(pid), { role: 'owner', withJob: true }));
     } });
 
-  r.add({ method: 'GET', path: '/projects', summary: 'Projects I own or collaborate on', tag: 'Projects', module: mod, query: z.object({ q: z.string().trim().max(80).optional(), status: z.string().optional() }), handler: ({ user, query }) => {
+  r.add({ method: 'GET', path: '/projects', summary: 'Projects I own or collaborate on', tag: 'Projects', scope: 'projects:read', module: mod, query: z.object({ q: z.string().trim().max(80).optional(), status: z.string().optional() }), handler: ({ user, query }) => {
     const rows = fromRows(c.db.prepare(`SELECT p.* FROM projects p WHERE p.status != 'archived' AND (p.owner_id = ? OR EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ?)) ORDER BY p.last_activity_at DESC`).all(user.id, user.id)) as any[];
     return rows.filter((p) => (!query.status || p.status === query.status) && (!query.q || p.name.toLowerCase().includes(query.q.toLowerCase())))
       .map((p) => toProject(p, { role: roleOf(p, user.id)!, withJob: true, includeConfig: false }));
   } });
 
-  r.add({ method: 'GET', path: '/projects/:id', summary: 'Project workspace data', tag: 'Projects', module: mod, params: id, handler: ({ params, user }) => { const { p, role } = load(params.id, user, 'viewer'); return full(p, role); } });
+  r.add({ method: 'GET', path: '/projects/:id', summary: 'Project workspace data', tag: 'Projects', scope: 'projects:read', module: mod, params: id, handler: ({ params, user }) => { const { p, role } = load(params.id, user, 'viewer'); return full(p, role); } });
 
-  r.add({ method: 'PATCH', path: '/projects/:id', summary: 'Rename a project', tag: 'Projects', module: mod, params: id, body: z.object({ name: z.string().trim().min(2).max(60) }), handler: ({ params, body, user, req }) => {
+  r.add({ method: 'PATCH', path: '/projects/:id', summary: 'Rename a project', tag: 'Projects', scope: 'projects:write', module: mod, params: id, body: z.object({ name: z.string().trim().min(2).max(60) }), handler: ({ params, body, user, req }) => {
     const { p, role } = load(params.id, user, 'editor');
     c.t.projects.update(p.id, { name: body.name, updatedAt: now(), lastActivityAt: now() });
     c.audit.record(user, req, { action: 'project.renamed', entityType: 'project', entityId: p.id, before: { name: p.name }, after: { name: body.name } });
     return full(p, role);
   } });
 
-  r.add({ method: 'PUT', path: '/projects/:id/config', summary: 'Update project configuration values', tag: 'Projects', module: mod, params: id, body: z.object({ config: z.record(z.union([z.string().max(500), z.boolean()])) }), handler: ({ params, body, user, req }) => {
+  r.add({ method: 'PUT', path: '/projects/:id/config', summary: 'Update project configuration values', tag: 'Projects', scope: 'projects:write', module: mod, params: id, body: z.object({ config: z.record(z.union([z.string().max(500), z.boolean()])) }), handler: ({ params, body, user, req }) => {
     const { p, role } = load(params.id, user, 'editor');
     const tpl = c.t.templates.get(p.templateId);
     const config = validateConfig((tpl?.configFields ?? []) as any[], body.config);
@@ -178,7 +178,7 @@ export function projectRoutes(c: AppContext): Routes {
   } });
 
   // ----- template upgrades & one-click deploy -----
-  r.add({ method: 'GET', path: '/projects/:id/upgrades', summary: 'Available template version upgrades and opened PRs', tag: 'Projects', module: mod, params: id, handler: ({ params, user }) => {
+  r.add({ method: 'GET', path: '/projects/:id/upgrades', summary: 'Available template version upgrades and opened PRs', tag: 'Projects', scope: 'projects:read', module: mod, params: id, handler: ({ params, user }) => {
     const { p } = load(params.id, user, 'viewer');
     const tpl = c.t.templates.get(p.templateId);
     const latest = tpl?.currentVersionId ? c.t.versions.get(tpl.currentVersionId) : null;
@@ -225,14 +225,14 @@ export function projectRoutes(c: AppContext): Routes {
     return fromRows(c.db.prepare('SELECT * FROM project_upgrades WHERE id = ?').all(uid))[0];
   } });
 
-  r.add({ method: 'GET', path: '/projects/:id/deploy-links', summary: 'One-click deployment links for a ready project', tag: 'Projects', module: mod, params: id, handler: ({ params, user }) => {
+  r.add({ method: 'GET', path: '/projects/:id/deploy-links', summary: 'One-click deployment links for a ready project', tag: 'Projects', scope: 'projects:read', module: mod, params: id, handler: ({ params, user }) => {
     const { p } = load(params.id, user, 'viewer');
     if (p.status !== 'ready' || !p.repoUrl) return [];
     return buildDeployLinks(p.repoUrl, p.name);
   } });
 
   const CHECKLIST_KEYS = ['cloned', 'env', 'team', 'deployed', 'verified'] as const;
-  r.add({ method: 'PATCH', path: '/projects/:id/checklist', summary: 'Update post-provisioning setup checklist progress', tag: 'Projects', module: mod, params: id,
+  r.add({ method: 'PATCH', path: '/projects/:id/checklist', summary: 'Update post-provisioning setup checklist progress', tag: 'Projects', scope: 'projects:write', module: mod, params: id,
     body: z.object({ key: z.enum(CHECKLIST_KEYS), done: z.boolean() }),
     handler: ({ params, body, user, req }) => {
       const { p, role } = load(params.id, user, 'editor');

@@ -83,8 +83,14 @@ export function authRoutes(c: AppContext): Routes {
       const challengeToken = issueToken(u.id, 'mfa_challenge', 5 * 60_000);
       return { mfaRequired: true as const, challengeToken, user: { email: u.email, name: u.name } };
     }
+    const rolePerms = c.rbac.permissionsFor(u.role);
+    const privilegedStaff = rolePerms.includes('*') || rolePerms.includes('payment.refund') || rolePerms.includes('config.manage');
+    if (c.env.REQUIRE_STAFF_MFA && privilegedStaff) {
+      c.audit.record(u, req, { action: 'auth.mfa_required_blocked', entityType: 'user', entityId: u.id });
+      throw new HttpError(403, 'MFA_SETUP_REQUIRED', 'Two-factor authentication is required for privileged staff accounts.');
+    }
     Users.update(u.id, { failedLogins: 0, lockedUntil: null, lastLoginAt: now() });
-    if (c.rbac.permissionsFor(u.role).includes('admin.access') || c.rbac.permissionsFor(u.role).includes('*')) c.audit.record(u, req, { action: 'auth.login', entityType: 'user', entityId: u.id });
+    if (rolePerms.includes('admin.access') || rolePerms.includes('*')) c.audit.record(u, req, { action: 'auth.login', entityType: 'user', entityId: u.id });
     return authResult(Users.get(u.id), req);
   } });
 

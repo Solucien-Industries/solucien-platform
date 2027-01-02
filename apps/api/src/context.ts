@@ -15,7 +15,7 @@ import type { TelemetryService } from './services/telemetry';
 
 export interface AuthUser {
   id: string; email: string; name: string; role: string; status: string; emailVerifiedAt: string | null;
-  sessionId: string; permissions: string[];
+  sessionId: string; permissions: string[]; apiKeyScopes?: string[];
 }
 
 const J = (...k: string[]) => new Set(k);

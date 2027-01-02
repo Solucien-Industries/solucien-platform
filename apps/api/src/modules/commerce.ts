@@ -116,8 +116,23 @@ export function commerceRoutes(c: AppContext): Routes {
 
   async function processWebhook(providerId: string, raw: string, headers: Record<string, any>) {
     const provider = c.providers.find((p) => p.id === providerId); if (!provider) throw notFound('Provider');
-    let ev; try { ev = provider.parseWebhook(raw, headers); } catch (e) { throw e instanceof WebhookSignatureError ? new HttpError(401, 'INVALID_SIGNATURE', 'Webhook signature verification failed.') : badRequest('Unrecognised webhook payload.'); }
+    let ev;
+    try { ev = provider.parseWebhook(raw, headers); }
+    catch (e) {
+      if (e instanceof WebhookSignatureError) {
+        c.audit.record(null, null, { action: 'payment.webhook_invalid_signature', entityType: 'webhook', entityId: providerId, meta: { bytes: raw.length } });
+        throw new HttpError(401, 'INVALID_SIGNATURE', 'Webhook signature verification failed.');
+      }
+      throw badRequest('Unrecognised webhook payload.');
+    }
     if (ev.type === 'ignored') return { ignored: true };
+    if (providerId === 'payfast' && !c.env.PAYFAST_SANDBOX && provider.validateItn) {
+      const valid = await provider.validateItn(raw);
+      if (!valid) {
+        c.audit.record(null, null, { action: 'payment.webhook_itn_rejected', entityType: 'webhook', entityId: providerId, meta: { providerRef: ev.providerRef } });
+        throw new HttpError(401, 'INVALID_SIGNATURE', 'PayFast ITN confirmation failed.');
+      }
+    }
     if (ev.type === 'refund.processed') {
       const outcome = c.db.transaction(() => {
         try { c.t.webhookEvents.insert({ id: newId('whk'), provider: providerId, eventId: ev.eventId, receivedAt: now() }); }
@@ -137,6 +152,17 @@ export function commerceRoutes(c: AppContext): Routes {
       return outcome === 'duplicate' ? { duplicate: true } : outcome === 'ignored' ? { ignored: true } : { received: true };
     }
     const tx = c.t.transactions.find({ providerRef: ev.providerRef }); if (!tx) return { ignored: true };
+    if (ev.currency && ev.currency.toUpperCase() !== String(tx.currency).toUpperCase()) {
+      c.audit.record(null, null, { action: 'payment.currency_mismatch', entityType: 'transaction', entityId: tx.id, meta: { expected: tx.currency, received: ev.currency } });
+      return { ignored: true, reason: 'currency_mismatch' };
+    }
+    if (ev.type === 'payment.disputed') {
+      try { c.t.webhookEvents.insert({ id: newId('whk'), provider: providerId, eventId: ev.eventId, receivedAt: now() }); }
+      catch (e) { if (isUniqueError(e)) return { duplicate: true }; throw e; }
+      c.audit.record(null, null, { action: 'payment.disputed', entityType: 'transaction', entityId: tx.id, meta: { provider: providerId, providerRef: ev.providerRef, amountMinor: ev.amountMinor ?? tx.amountMinor } });
+      await c.notify.notify(tx.userId, { type: 'payment_disputed', title: 'Payment dispute opened', body: 'Your payment is under review. Please contact support if needed.', link: '/billing' });
+      return { received: true, disputed: true };
+    }
     if (ev.type === 'payment.succeeded' && ev.amountMinor !== undefined && ev.amountMinor !== tx.amountMinor) {
       c.audit.record(null, null, { action: 'payment.amount_mismatch', entityType: 'transaction', entityId: tx.id, meta: { expected: tx.amountMinor, received: ev.amountMinor } });
       return { ignored: true, reason: 'amount_mismatch' };
@@ -164,7 +190,7 @@ export function commerceRoutes(c: AppContext): Routes {
       .filter((x) => x.providers.length).map(({ m, providers }) => ({ id: m, label: METHODS[m].label, description: METHODS[m].description, providers: providers.map((p) => p.id) }));
   } });
 
-  r.add({ method: 'POST', path: '/payments/quote', summary: 'Price an order: discounts, fees, tax and vouchers', tag: 'Payments', module: pay, body: quoteBody, handler: ({ body, user }) => buildQuote(user, body, false).quote });
+  r.add({ method: 'POST', path: '/payments/quote', summary: 'Price an order: discounts, fees, tax and vouchers', tag: 'Payments', module: pay, rateLimit: { max: 30, timeWindow: '1 minute' }, body: quoteBody, handler: ({ body, user }) => buildQuote(user, body, false).quote });
 
   r.add({ method: 'GET', path: '/payments/balance', summary: 'Store-credit balances', tag: 'Payments', module: pay, handler: ({ user }) =>
     c.db.prepare("SELECT currency, balance_minor AS balanceMinor FROM vouchers WHERE owner_id = ? AND kind = 'credit' AND status = 'active' AND balance_minor > 0").all(user.id) });
@@ -182,6 +208,13 @@ export function commerceRoutes(c: AppContext): Routes {
       if (existing) return view(existing);
 
       const { quote, promoRow, voucherRow } = buildQuote(user, body, true);
+      const topupTotal = quote.lines.filter((l) => l.type === 'credit').reduce((s, l) => s + l.amountMinor * l.quantity, 0);
+      if (topupTotal > 0) {
+        const curRow = c.db.prepare("SELECT COALESCE(SUM(balance_minor), 0) AS bal FROM vouchers WHERE owner_id = ? AND kind = 'credit' AND currency = ? AND status = 'active'").get(user.id, quote.currency) as { bal: number };
+        if ((curRow.bal ?? 0) + topupTotal > c.env.PAYMENTS_MAX_CREDIT_MINOR) {
+          throw badRequest('This top-up would exceed the maximum store-credit balance limit.');
+        }
+      }
       const ps = c.settings.payments(); let providers: ReturnType<typeof routeProviders> = []; const method = body.method as MethodId;
       if (quote.totalMinor > 0) {
         if (!isMethod(method) || !ps.methods.includes(method)) throw new HttpError(422, 'METHOD_UNAVAILABLE', 'That payment method is not available.');
@@ -208,7 +241,7 @@ export function commerceRoutes(c: AppContext): Routes {
       for (const p of providers) {
         const txId = newId('txn');
         try {
-          const res = await p.initiate({ reference: txId, amountMinor: quote.totalMinor, currency: quote.currency, method, customer: { email: user.email, name: user.name }, returnUrl: `${c.env.WEB_URL}/billing?order=${orderId}`, metadata: { orderId } });
+          const res = await p.initiate({ reference: txId, amountMinor: quote.totalMinor, currency: quote.currency, method, customer: { email: user.email, name: user.name }, returnUrl: `${c.env.WEB_URL}/billing?order=${orderId}`, metadata: { orderId }, idempotencyKey: txId });
           c.t.transactions.insert({ id: txId, orderId, userId: user.id, provider: p.id, method, amountMinor: quote.totalMinor, currency: quote.currency, status: 'pending', providerRef: res.providerRef, redirectUrl: res.redirectUrl ?? null, refundedMinor: 0, createdAt: now(), updatedAt: now() });
           c.audit.record(user, req, { action: 'payment.initiated', entityType: 'order', entityId: orderId, meta: { provider: p.id, method, amountMinor: quote.totalMinor } });
           return view(c.t.orders.get(orderId));
@@ -227,11 +260,12 @@ export function commerceRoutes(c: AppContext): Routes {
     return { number: o.receiptNumber, orderId: o.id, issuedAt: o.updatedAt, customer: { name: u.name, email: u.email }, currency: o.currency, lines: o.lines, subtotalMinor: o.subtotalMinor, discountMinor: o.discountMinor, feeMinor: o.feeMinor, taxMinor: o.taxMinor, voucherMinor: o.voucherMinor, totalMinor: o.totalMinor, method: tx?.method ?? null, status: o.status };
   } });
 
-  // Provider webhooks authenticate by signature, not by session. The raw body is preserved by the JSON parser.
-  r.add({ method: 'POST', path: '/payments/webhooks/:provider', summary: 'Provider webhook receiver (signature-verified, replay-safe)', tag: 'Payments', auth: 'public', module: pay, params: z.object({ provider: z.string() }), handler: ({ params, req }) => processWebhook(params.provider, (req as any).rawBody ?? '', req.headers) });
+  // Provider webhooks authenticate by signature, not by session. The raw body is preserved by the JSON/form parsers.
+  r.add({ method: 'POST', path: '/payments/webhooks/:provider', summary: 'Provider webhook receiver (signature-verified, replay-safe)', tag: 'Payments', auth: 'public', module: pay, rateLimit: { max: 120, timeWindow: '1 minute' }, params: z.object({ provider: z.string() }), handler: ({ params, req }) => processWebhook(params.provider, (req as any).rawBody ?? '', req.headers) });
 
-  // Sandbox hosted-page backend: simulates the provider and delivers a SIGNED webhook through the real pipeline.
+  // Sandbox hosted-page backend: hard-disabled in production unless explicitly allowed for staging demos.
   const sandboxTx = (ref: string, user: AuthUser) => {
+    if (c.env.NODE_ENV === 'production' && !c.env.ALLOW_SANDBOX_IN_PRODUCTION) throw notFound('Payment session');
     const p = c.providers.find((x) => x.id === 'sandbox'); const enabled = c.settings.payments().providers.some((x) => x.id === 'sandbox' && x.enabled);
     const tx = c.t.transactions.find({ providerRef: ref });
     if (!p || !enabled || !tx || tx.provider !== 'sandbox' || tx.userId !== user.id) throw notFound('Payment session');
@@ -273,7 +307,7 @@ export function commerceRoutes(c: AppContext): Routes {
       })();
       let res: { providerRef: string; status: 'processed' | 'pending' };
       try {
-        res = await p.refund(tx.providerRef, body.amountMinor, body.reason);
+        res = await p.refund(tx.providerRef, body.amountMinor, body.reason, refundId);
       } catch (e) {
         c.db.transaction(() => {
           c.db.prepare(`UPDATE transactions

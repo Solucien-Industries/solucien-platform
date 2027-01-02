@@ -160,13 +160,17 @@ describe('17-item roadmap end-to-end verification', () => {
     expect(oz.parseWebhook(JSON.stringify(ozPayload), {}).type).toBe('payment.succeeded');
     expect(() => oz.parseWebhook(JSON.stringify({ ...ozPayload, Amount: '1.00' }), {})).toThrow(WebhookSignatureError);
 
-    // Yoco
+    // Yoco (fresh Svix timestamp required; stale timestamps rejected)
     const key = Buffer.from('yoco-test-signing-key-123456').toString('base64');
     const yc = new YocoProvider({ secretKey: 'sk_test_123', webhookSecret: `whsec_${key}` });
-    const raw = JSON.stringify({ id: 'evt_1', type: 'payment.succeeded', payload: { id: 'p1', amount: 15000, metadata: { checkoutId: 'chk_1' } } });
-    const sig = createHmac('sha256', Buffer.from(key, 'base64')).update(`msg_1.1700000000.${raw}`).digest('base64');
-    expect(yc.parseWebhook(raw, { 'webhook-id': 'msg_1', 'webhook-timestamp': '1700000000', 'webhook-signature': `v1,${sig}` }).type).toBe('payment.succeeded');
-    expect(() => yc.parseWebhook(raw, { 'webhook-id': 'msg_1', 'webhook-timestamp': '1700000000', 'webhook-signature': 'v1,bad' })).toThrow(WebhookSignatureError);
+    const raw = JSON.stringify({ id: 'evt_1', type: 'payment.succeeded', payload: { id: 'p1', amount: 15000, currency: 'ZAR', metadata: { checkoutId: 'chk_1' } } });
+    const freshTs = String(Math.floor(Date.now() / 1000));
+    const sig = createHmac('sha256', Buffer.from(key, 'base64')).update(`msg_1.${freshTs}.${raw}`).digest('base64');
+    expect(yc.parseWebhook(raw, { 'webhook-id': 'msg_1', 'webhook-timestamp': freshTs, 'webhook-signature': `v1,${sig}` }).type).toBe('payment.succeeded');
+    expect(() => yc.parseWebhook(raw, { 'webhook-id': 'msg_1', 'webhook-timestamp': freshTs, 'webhook-signature': 'v1,bad' })).toThrow(WebhookSignatureError);
+    const staleTs = '1700000000';
+    const staleSig = createHmac('sha256', Buffer.from(key, 'base64')).update(`msg_1.${staleTs}.${raw}`).digest('base64');
+    expect(() => yc.parseWebhook(raw, { 'webhook-id': 'msg_1', 'webhook-timestamp': staleTs, 'webhook-signature': `v1,${staleSig}` })).toThrow(WebhookSignatureError);
   });
 
   it('8. subscriptions and team workspaces enforce seat limits', async () => {

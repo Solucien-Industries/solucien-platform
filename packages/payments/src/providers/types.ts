@@ -5,10 +5,14 @@ export interface ProviderCapabilities { methods: MethodId[]; currencies: string[
 export interface InitiateInput {
   reference: string; amountMinor: number; currency: string; method: MethodId;
   customer: { email: string; name: string }; returnUrl: string; metadata?: Record<string, string>;
+  idempotencyKey?: string;
 }
 export interface InitiateResult { providerRef: string; status: 'pending' | 'succeeded' | 'failed'; redirectUrl?: string }
-export type WebhookType = 'payment.succeeded' | 'payment.failed' | 'refund.processed' | 'ignored';
-export interface WebhookEvent { eventId: string; type: WebhookType; providerRef: string; amountMinor?: number }
+export type WebhookType = 'payment.succeeded' | 'payment.failed' | 'refund.processed' | 'payment.disputed' | 'ignored';
+export interface WebhookEvent {
+  eventId: string; type: WebhookType; providerRef: string;
+  amountMinor?: number; currency?: string; isTest?: boolean;
+}
 export type Headers = Record<string, string | string[] | undefined>;
 
 export interface PaymentProvider {
@@ -18,6 +22,7 @@ export interface PaymentProvider {
   verify(providerRef: string): Promise<{ status: 'pending' | 'succeeded' | 'failed' }>;
   /** MUST verify the signature against the RAW body and throw on mismatch. */
   parseWebhook(rawBody: string, headers: Headers): WebhookEvent;
-  refund?(providerRef: string, amountMinor: number, reason: string): Promise<{ providerRef: string; status: 'processed' | 'pending' }>;
+  refund?(providerRef: string, amountMinor: number, reason: string, idempotencyKey?: string): Promise<{ providerRef: string; status: 'processed' | 'pending' }>;
+  validateItn?(rawBody: string): Promise<boolean>;
 }
 export class WebhookSignatureError extends Error { constructor() { super('Invalid webhook signature'); } }

@@ -188,6 +188,9 @@ export const EnvSchema = z.object({
   OZOW_IS_TEST: bool.default('true'),
   YOCO_SECRET_KEY: z.string().optional(),
   YOCO_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  PAYMENTS_MAX_CREDIT_MINOR: z.coerce.number().int().min(1000).default(10_000_000),
   PAYMENTS_SANDBOX_SECRET: z.string().default('sandbox-webhook-secret-change-me'),
   // Push notifications (Web Push VAPID)
   VAPID_PUBLIC_KEY: z.string().optional(),
@@ -215,6 +218,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     if (env.PAYMENTS_SANDBOX_SECRET === 'sandbox-webhook-secret-change-me') problems.push('PAYMENTS_SANDBOX_SECRET must be changed in production');
     if (env.GITHUB_MODE === 'sandbox' && !env.ALLOW_SANDBOX_IN_PRODUCTION) problems.push('GITHUB_MODE=sandbox would give customers simulated repositories; set GITHUB_MODE=live (docs/github-setup.md) or ALLOW_SANDBOX_IN_PRODUCTION=true for a staging/demo deployment');
     if (env.SEED_DEMO_DATA && !env.ALLOW_DEMO_SEED_IN_PRODUCTION) problems.push('SEED_DEMO_DATA creates well-known demo accounts; refusing in production');
+    if (env.PAYFAST_MERCHANT_ID && !env.PAYFAST_PASSPHRASE) problems.push('PAYFAST_PASSPHRASE is required when PAYFAST_MERCHANT_ID is set in production');
+    if (env.PAYFAST_MERCHANT_ID && env.PAYFAST_SANDBOX && !env.ALLOW_SANDBOX_IN_PRODUCTION) problems.push('PAYFAST_SANDBOX must be false in production (or set ALLOW_SANDBOX_IN_PRODUCTION=true for staging)');
+    if (env.OZOW_SITE_CODE && env.OZOW_IS_TEST && !env.ALLOW_SANDBOX_IN_PRODUCTION) problems.push('OZOW_IS_TEST must be false in production (or set ALLOW_SANDBOX_IN_PRODUCTION=true for staging)');
     if (problems.length) throw new Error('Unsafe production configuration:\n' + problems.map((p) => ` - ${p}`).join('\n'));
   }
   return env;

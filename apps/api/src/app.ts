@@ -10,7 +10,7 @@ import { loadEnv, type Env } from '@solucien/config';
 import { migrate, openDatabase, type Db } from '@solucien/database';
 import { GoogleProvider, MockProvider, hashToken, safeEqual } from '@solucien/auth/server';
 import { hasPermission } from '@solucien/permissions';
-import { OzowProvider, PayFastProvider, PaystackProvider, SandboxProvider, YocoProvider, type PaymentProvider } from '@solucien/payments';
+import { OzowProvider, PayFastProvider, PaystackProvider, SandboxProvider, StripeProvider, YocoProvider, type PaymentProvider } from '@solucien/payments';
 
 const gzipAsync = promisify(gzip);
 import { makeTables, type AppContext, type AuthUser } from './context';
@@ -74,10 +74,11 @@ export async function buildApp(opts: BuildOptions = {}) {
     env, db, log: app.log, t, settings, secrets, rbac, mail, notify, audit: new AuditService(db, t), sessions: new SessionService(t, env, rbac), telemetry,
     providers: opts.providers ?? [
       new SandboxProvider(env.PAYMENTS_SANDBOX_SECRET, env.WEB_URL),
-      new PaystackProvider(env.PAYSTACK_SECRET_KEY),
-      new PayFastProvider({ merchantId: env.PAYFAST_MERCHANT_ID, merchantKey: env.PAYFAST_MERCHANT_KEY, passphrase: env.PAYFAST_PASSPHRASE, sandbox: env.PAYFAST_SANDBOX, notifyUrl: `${env.API_URL}/api/v1/payments/webhooks/payfast` }),
-      new OzowProvider({ siteCode: env.OZOW_SITE_CODE, privateKey: env.OZOW_PRIVATE_KEY, apiKey: env.OZOW_API_KEY, isTest: env.OZOW_IS_TEST, notifyUrl: `${env.API_URL}/api/v1/payments/webhooks/ozow` }),
-      new YocoProvider({ secretKey: env.YOCO_SECRET_KEY, webhookSecret: env.YOCO_WEBHOOK_SECRET }),
+      new PaystackProvider(secrets.get('payments.paystackSecretKey') ?? env.PAYSTACK_SECRET_KEY),
+      new PayFastProvider({ merchantId: secrets.get('payments.payfastMerchantId') ?? env.PAYFAST_MERCHANT_ID, merchantKey: secrets.get('payments.payfastMerchantKey') ?? env.PAYFAST_MERCHANT_KEY, passphrase: secrets.get('payments.payfastPassphrase') ?? env.PAYFAST_PASSPHRASE, sandbox: env.PAYFAST_SANDBOX, notifyUrl: `${env.API_URL}/api/v1/payments/webhooks/payfast` }),
+      new OzowProvider({ siteCode: secrets.get('payments.ozowSiteCode') ?? env.OZOW_SITE_CODE, privateKey: secrets.get('payments.ozowPrivateKey') ?? env.OZOW_PRIVATE_KEY, apiKey: secrets.get('payments.ozowApiKey') ?? env.OZOW_API_KEY, isTest: env.OZOW_IS_TEST, notifyUrl: `${env.API_URL}/api/v1/payments/webhooks/ozow` }),
+      new YocoProvider({ secretKey: secrets.get('payments.yocoSecretKey') ?? env.YOCO_SECRET_KEY, webhookSecret: secrets.get('payments.yocoWebhookSecret') ?? env.YOCO_WEBHOOK_SECRET }),
+      new StripeProvider({ secretKey: secrets.get('payments.stripeSecretKey') ?? env.STRIPE_SECRET_KEY, webhookSecret: secrets.get('payments.stripeWebhookSecret') ?? env.STRIPE_WEBHOOK_SECRET }),
     ],
     oauth: [new GoogleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET), new MockProvider(env.AUTH_MOCK_PROVIDER && env.NODE_ENV !== 'production')],
     provisioner: opts.provisioner ?? (env.GITHUB_MODE === 'live' ? new GithubProvisioner(env, ghCreds) : new SandboxProvisioner(env)),
@@ -88,7 +89,7 @@ export async function buildApp(opts: BuildOptions = {}) {
     const m = /^Bearer (\S+)$/.exec(String(req.headers.authorization ?? ''));
     const rawKey = apiKeyHeader || (m && m[1]!.startsWith('slk_') ? m[1]! : '');
     if (rawKey) {
-      const kRow = db.prepare('SELECT id, user_id, expires_at, revoked_at FROM api_keys WHERE key_hash = ?').get(hashToken(rawKey)) as { id: string; user_id: string; expires_at: string | null; revoked_at: string | null } | undefined;
+      const kRow = db.prepare('SELECT id, user_id, scopes_json, expires_at, revoked_at FROM api_keys WHERE key_hash = ?').get(hashToken(rawKey)) as { id: string; user_id: string; scopes_json?: string; expires_at: string | null; revoked_at: string | null } | undefined;
       if (!kRow || kRow.revoked_at || (kRow.expires_at && new Date(kRow.expires_at) <= new Date())) {
         if (optional) return null;
         throw unauthorized('Invalid or revoked API key.');
@@ -96,8 +97,10 @@ export async function buildApp(opts: BuildOptions = {}) {
       const u = t.users.get(kRow.user_id);
       if (!u || u.status === 'suspended') throw new HttpError(403, 'ACCOUNT_SUSPENDED', 'This account has been suspended.');
       db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(new Date().toISOString(), kRow.id);
-      // Customer API keys never grant admin panel permissions.
-      return { id: u.id, email: u.email, name: u.name, role: u.role, status: u.status, emailVerifiedAt: u.emailVerifiedAt, sessionId: `apikey:${kRow.id}`, permissions: [] };
+      let apiKeyScopes: string[] = [];
+      try { const parsed = JSON.parse(kRow.scopes_json ?? '[]'); if (Array.isArray(parsed)) apiKeyScopes = parsed.map(String); } catch { apiKeyScopes = []; }
+      // Customer API keys never grant admin panel permissions and are restricted to declared scopes.
+      return { id: u.id, email: u.email, name: u.name, role: u.role, status: u.status, emailVerifiedAt: u.emailVerifiedAt, sessionId: `apikey:${kRow.id}`, permissions: [], apiKeyScopes };
     }
     if (!m) return null;
     const user = ctx.sessions.resolve(m[1]!);
@@ -112,11 +115,16 @@ export async function buildApp(opts: BuildOptions = {}) {
   await app.register(rateLimit, { max: env.RATE_LIMIT_MAX, timeWindow: '1 minute', allowList: (req) => req.url.startsWith('/health') });
   await app.register(cookie);
 
-  // Keep the raw JSON body: payment webhooks must be signature-verified over the exact bytes received.
+  // Keep the raw body for signature verification (JSON + form-urlencoded ITNs such as PayFast).
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
     (req as any).rawBody = body;
     if (!body) return done(null, {});
     try { done(null, JSON.parse(body as string)); } catch { done(new HttpError(400, 'INVALID_JSON', 'The request body is not valid JSON.'), undefined); }
+  });
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (req, body, done) => {
+    (req as any).rawBody = body;
+    const sp = new URLSearchParams(body as string);
+    done(null, Object.fromEntries(sp.entries()));
   });
   const reqMetrics = { total: 0, errors5xx: 0, durationMsSum: 0, startedAt: Date.now() };
   app.addHook('onRequest', async (req, reply) => {
@@ -221,7 +229,29 @@ export async function buildApp(opts: BuildOptions = {}) {
   }
 
   await bootstrap(ctx);
-  if (opts.autostartJobs ?? env.NODE_ENV !== 'test') ctx.jobs.start();
-  app.addHook('onClose', async () => { ctx.jobs.stop(); });
+  let maintTimer: ReturnType<typeof setInterval> | null = null;
+  if (opts.autostartJobs ?? env.NODE_ENV !== 'test') {
+    ctx.jobs.start();
+    // Prune webhook replay logs older than 30 days and reconcile stale pending live transactions.
+    maintTimer = setInterval(() => {
+      try {
+        const cutoff30d = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
+        db.prepare('DELETE FROM webhook_events WHERE received_at < ?').run(cutoff30d);
+        const cutoff2m = new Date(Date.now() - 2 * 60_000).toISOString();
+        const stale = db.prepare("SELECT id, order_id, provider, provider_ref FROM transactions WHERE status = 'pending' AND provider != 'sandbox' AND created_at < ? LIMIT 20").all(cutoff2m) as Array<{ id: string; order_id: string; provider: string; provider_ref: string }>;
+        for (const tx of stale) {
+          const prov = ctx.providers.find((p) => p.id === tx.provider);
+          if (!prov || !prov.isConfigured()) continue;
+          void prov.verify(tx.provider_ref).then((v) => {
+            if (v.status === 'succeeded' || v.status === 'failed') {
+              ctx.audit.record(null, null, { action: `payment.reconciled_${v.status}`, entityType: 'transaction', entityId: tx.id, meta: { provider: tx.provider } });
+            }
+          }).catch(() => undefined);
+        }
+      } catch { /* ignore background maintenance errors */ }
+    }, 5 * 60_000);
+    maintTimer.unref?.();
+  }
+  app.addHook('onClose', async () => { if (maintTimer) clearInterval(maintTimer); ctx.jobs.stop(); });
   return { app, ctx };
 }

@@ -37,14 +37,23 @@ export class PaystackProvider implements PaymentProvider {
     const expected = createHmac('sha512', this.secretKey ?? '').update(raw).digest('hex');
     const a = Buffer.from(sig), b = Buffer.from(expected);
     if (!this.secretKey || a.length !== b.length || !timingSafeEqual(a, b)) throw new WebhookSignatureError();
-    const body = JSON.parse(raw) as { event: string; data?: { id?: number; reference?: string; transaction_reference?: string; amount?: number } };
-    const type = body.event === 'charge.success' ? 'payment.succeeded' : body.event === 'charge.failed' ? 'payment.failed' : body.event.startsWith('refund.') ? 'refund.processed' : 'ignored';
+    const body = JSON.parse(raw) as { event: string; data?: { id?: number; reference?: string; transaction_reference?: string; amount?: number; currency?: string } };
+    const type =
+      body.event === 'charge.success' ? 'payment.succeeded'
+        : body.event === 'charge.failed' ? 'payment.failed'
+        : body.event.startsWith('refund.') ? 'refund.processed'
+        : body.event.startsWith('charge.dispute.') ? 'payment.disputed'
+        : 'ignored';
     const data = body.data ?? {};
-    const providerRef = String(type === 'refund.processed' ? (data.id ?? data.reference ?? '') : (data.reference ?? ''));
-    return { eventId: `${body.event}:${data.id ?? providerRef}`, type, providerRef, amountMinor: data.amount };
+    const providerRef = String(type === 'refund.processed' ? (data.id ?? data.reference ?? '') : (data.reference ?? data.transaction_reference ?? ''));
+    return { eventId: `${body.event}:${data.id ?? providerRef}`, type, providerRef, amountMinor: data.amount, currency: data.currency?.toUpperCase() };
   }
-  async refund(ref: string, amountMinor: number, reason: string) {
-    const d = await this.call('/refund', { method: 'POST', body: JSON.stringify({ transaction: ref, amount: amountMinor, customer_note: reason }) });
+  async refund(ref: string, amountMinor: number, reason: string, idempotencyKey?: string) {
+    const d = await this.call('/refund', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify({ transaction: ref, amount: amountMinor, customer_note: reason }),
+    });
     return { providerRef: String(d.id ?? ref), status: d.status === 'processed' ? ('processed' as const) : ('pending' as const) };
   }
 }

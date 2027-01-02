@@ -24,9 +24,10 @@ export const accepted = <T>(data: T) => new Status(202, data);
 export type AuthMode = 'public' | 'optional' | 'user' | { permission: Permission } | { anyOf: Permission[] };
 export interface RouteCtx<B, Q, P> { req: FastifyRequest; reply: FastifyReply; user: AuthUser; body: B; query: Q; params: P }
 
+export type ApiKeyScope = 'projects:read' | 'projects:write' | 'catalogue:read';
 export interface RouteDef<B = any, Q = any, P = any> {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; summary: string; tag: string;
-  auth?: AuthMode; module?: ModuleId; body?: z.ZodType<B, any, any>; query?: z.ZodType<Q, any, any>; params?: z.ZodType<P, any, any>;
+  auth?: AuthMode; scope?: ApiKeyScope; module?: ModuleId; body?: z.ZodType<B, any, any>; query?: z.ZodType<Q, any, any>; params?: z.ZodType<P, any, any>;
   rateLimit?: { max: number; timeWindow: string }; raw?: boolean;
   handler(c: RouteCtx<B, Q, P>): Promise<unknown> | unknown;
 }
@@ -53,6 +54,11 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext, routes: Ro
         if (mode !== 'public') {
           user = await ctx.authenticate(req, mode === 'optional');
           if (!user && mode !== 'optional') throw unauthorized();
+          if (user && user.apiKeyScopes) {
+            if (!d.scope || !user.apiKeyScopes.includes(d.scope)) {
+              throw new HttpError(403, 'INSUFFICIENT_SCOPE', 'This API key does not have permission for this endpoint.');
+            }
+          }
           if (user && typeof mode === 'object') {
             const ok = 'permission' in mode ? hasPermission(user, mode.permission) : mode.anyOf.some((p) => hasPermission(user!, p));
             if (!ok) throw forbidden();
