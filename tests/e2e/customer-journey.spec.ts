@@ -6,12 +6,12 @@ test('customer discovers a template, creates a project and sees it become ready'
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /start from a proven foundation/i })).toBeVisible();
   await page.getByRole('searchbox', { name: /search templates/i }).fill('booking');
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('link', { name: /Booking & Scheduling/ }).first().click();
   await page.getByRole('button', { name: /use this template/i }).click();
 
   await page.getByLabel('Email').fill('customer@solucien.test');
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('textbox', { name: 'Password' }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   await page.getByLabel(/project name/i).fill('E2E Salon');
@@ -26,7 +26,7 @@ test('customer discovers a template, creates a project and sees it become ready'
 test('failed provisioning can be retried without duplicating the repository', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill('customer@solucien.test');
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('textbox', { name: 'Password' }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/templates/corporate-website/start');
@@ -41,7 +41,7 @@ test('failed provisioning can be retried without duplicating the repository', as
 test('checkout with a sandbox payment unlocks a paid template', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill('customer@solucien.test');
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('textbox', { name: 'Password' }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto('/checkout?template=storefront-commerce');

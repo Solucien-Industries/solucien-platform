@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Copy, ExternalLink, FolderGit2, GitBranch, GitPullRequest, Plus, Rocket, RotateCcw, Trash2, UserPlus } from 'lucide-react';
 import { formatDate, relativeTime } from '@solucien/utils';
-import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, ErrorState, KeyValue, Modal, PageHeader, PageLoading, ProgressSteps, Segmented, SelectField, StatusBadge, TemplateThumb, TextField, useAsync, useI18n, usePolling, useToast } from '@solucien/ui';
+import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, ErrorState, Field, KeyValue, Modal, PageHeader, PageLoading, ProgressSteps, Segmented, SelectField, StatusBadge, TemplateThumb, TextField, useAsync, useI18n, usePolling, useToast } from '@solucien/ui';
 import type { Project } from '@solucien/types';
 import { api, errMsg } from '../api';
 
@@ -24,41 +24,57 @@ export function ProjectsList() {
 }
 
 export function ProjectWorkspace() {
-  const { id = '' } = useParams(); const nav = useNavigate(); const toast = useToast(); const { data: p, error, loading, reload, setData } = useAsync(() => api.project(id), [id]);
+  const { id = '' } = useParams();
+  const nav = useNavigate();
+  const toast = useToast();
+  const { t } = useI18n();
+  const { data: p, error, loading, reload, setData } = useAsync(() => api.project(id), [id]);
   usePolling(reload, p?.status === 'provisioning', 1500);
-  const [dialog, setDialog] = useState<'share' | 'rename' | 'archive' | 'transfer' | null>(null); const [copied, setCopied] = useState(false); const [upgrading, setUpgrading] = useState(false);
+  const [dialog, setDialog] = useState<'share' | 'rename' | 'archive' | 'transfer' | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
   const upgrades = useAsync(() => (p?.status === 'ready' ? api.projectUpgrades(id) : Promise.resolve(null)), [id, p?.status]);
   const deployLinks = useAsync(() => (p?.status === 'ready' ? api.deployLinks(id) : Promise.resolve([])), [id, p?.status]);
-  if (loading && !p) return <div className="container page"><PageLoading /></div>; if (error) return <div className="container page"><ErrorState error={error} onRetry={reload} /></div>; if (!p) return null;
-  const owner = p.myRole === 'owner'; const canEdit = p.myRole !== 'viewer'; const clone = p.repoUrl ? `git clone ${p.repoUrl}.git` : '';
-  const retry = async () => { try { setData(await api.retryProject(p.id)); toast.info('Retrying', 'Completed steps are kept; nothing is duplicated.'); } catch (e) { toast.error('Could not retry', errMsg(e)); } };
+
+  if (loading && !p) return <div className="container page"><PageLoading /></div>;
+  if (error) return <div className="container page"><ErrorState error={error} onRetry={reload} /></div>;
+  if (!p) return null;
+
+  const owner = p.myRole === 'owner';
+  const canEdit = p.myRole !== 'viewer';
+  const clone = p.repoUrl ? `git clone ${p.repoUrl}.git` : '';
+  const retry = async () => {
+    try { setData(await api.retryProject(p.id)); toast.info('Retrying', 'Completed steps are kept; nothing is duplicated.'); }
+    catch (e) { toast.error('Could not retry', errMsg(e)); }
+  };
+
   return <div className="container page"><div className="stack-lg">
-    <div><Link to="/projects" className="row-sm small" style={{ marginBottom: 12 }}><ArrowLeft size={14} />My projects</Link>
-      <div className="page-header"><div><div className="row wrap" style={{ gap: 10 }}><h1>{p.name}</h1><StatusBadge status={p.status} />{!owner && <Badge plain>{p.myRole}</Badge>}</div><p>{p.templateName} · v{p.versionLabel} · created {formatDate(p.createdAt)}</p></div>{canEdit && <Button onClick={() => setDialog('rename')}>Rename</Button>}</div></div>
-    {p.status === 'provisioning' && p.job && <Card><CardHeader title="Setting up your project" description="This usually takes under a minute. You can leave this page — we’ll notify you when it’s ready." /><div className="card-body"><ProgressSteps steps={p.job.stages} /></div></Card>}
-    {p.status === 'failed' && <Alert tone="danger" title="Setup didn’t finish" action={owner ? <Button variant="primary" size="sm" onClick={retry}><RotateCcw size={14} />Retry safely</Button> : undefined}>{p.job?.errorMessage ?? 'Something went wrong.'} Nothing was duplicated, so retrying is safe.{p.job && <div style={{ marginTop: 16 }}><ProgressSteps steps={p.job.stages} /></div>}</Alert>}
+    <div><Link to="/projects" className="row-sm small" style={{ marginBottom: 12 }}><ArrowLeft size={14} />{t('proj.backList')}</Link>
+      <div className="page-header"><div><div className="row wrap" style={{ gap: 10 }}><h1>{p.name}</h1><StatusBadge status={p.status} />{!owner && <Badge plain>{p.myRole}</Badge>}</div><p>{p.templateName} · v{p.versionLabel} · created {formatDate(p.createdAt)}</p></div>{canEdit && <Button onClick={() => setDialog('rename')}>{t('proj.rename')}</Button>}</div></div>
+    {p.status === 'provisioning' && p.job && <Card><CardHeader title={t('proj.settingUp')} description={t('proj.settingUpSub')} /><div className="card-body"><ProgressSteps steps={p.job.stages} /></div></Card>}
+    {p.status === 'failed' && <Alert tone="danger" title={t('proj.setupFailed')} action={owner ? <Button variant="primary" size="sm" onClick={retry}><RotateCcw size={14} />{t('proj.retrySafely')}</Button> : undefined}>{p.job?.errorMessage ?? 'Something went wrong.'} Nothing was duplicated, so retrying is safe.{p.job && <div style={{ marginTop: 16 }}><ProgressSteps steps={p.job.stages} /></div>}</Alert>}
     {p.status === 'cancelled' && <Alert tone="warning" title="Setup was cancelled" action={owner ? <Button size="sm" onClick={retry}>Resume</Button> : undefined}>Provisioning was stopped before it finished.</Alert>}
     {p.status === 'ready' && <div className="grid grid-2" style={{ alignItems: 'start' }}>
-      <Card><CardHeader title="Your repository" description="Private, and yours to change." /><div className="card-body stack">
+      <Card><CardHeader title={t('proj.yourRepo')} description={t('proj.yourRepoSub')} /><div className="card-body stack">
         {p.mode === 'sandbox' && <Alert tone="warning" title="Sandbox repository">This is a demo environment, so the repository below was simulated and does not exist on GitHub.</Alert>}
-        {p.repoUrl && <><a className="btn btn-primary" href={p.repoUrl} target="_blank" rel="noreferrer noopener"><GitBranch size={16} />Open on GitHub<ExternalLink size={14} /></a><div className="clone"><span className="grow truncate">{clone}</span><button className="btn btn-ghost btn-sm btn-icon" aria-label="Copy clone command" onClick={() => { void navigator.clipboard?.writeText(clone); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check size={14} /> : <Copy size={14} />}</button></div></>}
+        {p.repoUrl && <><a className="btn btn-primary" href={p.repoUrl} target="_blank" rel="noreferrer noopener"><GitBranch size={16} />{t('proj.openGithub')}<ExternalLink size={14} /></a><div className="clone"><span className="grow truncate">{clone}</span><button className="btn btn-ghost btn-sm btn-icon" aria-label="Copy clone command" onClick={() => { void navigator.clipboard?.writeText(clone); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check size={14} /> : <Copy size={14} />}</button></div></>}
         <KeyValue items={[['Repository', p.repoFullName ?? '—'], ['Template version', `v${p.versionLabel}`], ['Pinned commit', <code>{p.commitSha.slice(0, 10)}</code>], ...(p.githubUsername ? [['Collaborator invited', <code>@{p.githubUsername}</code>] as [string, any]] : [])]} /></div></Card>
       <ConfigCard p={p} canEdit={canEdit} onSaved={setData} /></div>}
     {p.status === 'ready' && <SetupChecklistCard p={p} canEdit={canEdit} onSaved={setData} />}
-    {p.status === 'ready' && (deployLinks.data?.length ?? 0) > 0 && <Card><CardHeader title="One-click deploy" description="Launch your repository on a managed hosting provider." /><div className="card-body grid grid-2">
+    {p.status === 'ready' && (deployLinks.data?.length ?? 0) > 0 && <Card><CardHeader title={t('proj.deploy')} description={t('proj.deploySub')} /><div className="card-body grid grid-2">
       {deployLinks.data!.map((d) => <a key={d.provider} href={d.url} target="_blank" rel="noreferrer noopener" className="card card-pad row-between" style={{ textDecoration: 'none', color: 'inherit' }}>
         <div><div className="strong row-sm"><Rocket size={14} color="var(--primary-ink)" />{d.label}</div><div className="small muted" style={{ marginTop: 3 }}>{d.description}</div></div>
         <ExternalLink size={14} className="muted" />
       </a>)}
     </div></Card>}
-    {p.status === 'ready' && upgrades.data && (upgrades.data.latestVersion || upgrades.data.upgrades.length > 0) && <Card><CardHeader title="Template upgrades" description={`Currently pinned to v${upgrades.data.currentVersion}.`} /><div className="card-body stack">
+    {p.status === 'ready' && upgrades.data && (upgrades.data.latestVersion || upgrades.data.upgrades.length > 0) && <Card><CardHeader title={t('proj.upgrades')} description={`Currently pinned to v${upgrades.data.currentVersion}.`} /><div className="card-body stack">
       {upgrades.data.latestVersion && <div className="stack-sm">
         <div className="row-between wrap"><div><div className="strong">Version v{upgrades.data.latestVersion.version} is available</div><div className="small muted">{upgrades.data.latestVersion.releaseNotes || 'Open a pull request to bump your pinned template manifest.'}</div></div>
           {canEdit && <Button variant="primary" size="sm" loading={upgrading} onClick={async () => {
             setUpgrading(true);
             try { const u = await api.openUpgradePr(p.id); toast.success('Upgrade PR opened', u.prUrl ?? u.branchName); upgrades.reload(); }
             catch (e) { toast.error('Could not open upgrade PR', errMsg(e)); } finally { setUpgrading(false); }
-          }}><GitPullRequest size={14} />Open upgrade PR</Button>}</div>
+          }}><GitPullRequest size={14} />{t('proj.openPr')}</Button>}</div>
         {upgrades.data.latestVersion.breakingChanges && <Alert tone="warning" title="Breaking changes">{upgrades.data.latestVersion.breakingChanges}</Alert>}
       </div>}
       {upgrades.data.upgrades.length > 0 && <div className="stack-sm">{upgrades.data.upgrades.map((u) => <div key={u.id} className="row-between" style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
@@ -66,12 +82,13 @@ export function ProjectWorkspace() {
         <div className="row-sm"><StatusBadge status={u.status === 'pr_open' ? 'ready' : u.status} />{u.prUrl && <a className="btn btn-ghost btn-sm" href={u.prUrl} target="_blank" rel="noreferrer noopener">View PR<ExternalLink size={12} /></a>}</div>
       </div>)}</div>}
     </div></Card>}
-    <Card><CardHeader title="Collaborators" description={owner ? 'People you share this project with.' : undefined} actions={owner && p.status !== 'failed' && <Button size="sm" onClick={() => setDialog('share')}><UserPlus size={14} />Share</Button>} />
+    <Card><CardHeader title={t('proj.collab')} description={owner ? t('proj.collabSub') : undefined} actions={owner && p.status !== 'failed' && <Button size="sm" onClick={() => setDialog('share')}><UserPlus size={14} />{t('proj.share')}</Button>} />
       <div className="card-body stack-sm"><div className="row-between"><div className="row-sm"><span className="strong">{p.ownerName ?? 'Owner'}</span></div><Badge plain>Owner</Badge></div>
         {(p.members ?? []).map((m) => <div key={m.userId} className="row-between" style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}><div><div className="strong">{m.name}</div><div className="small muted">{m.email}</div></div><div className="row-sm"><Badge plain>{m.role}</Badge>{owner && <Button size="sm" variant="ghost" icon aria-label={`Remove ${m.name}`} onClick={async () => { try { setData(await api.removeMember(p.id, m.userId)); } catch (e) { toast.error('Could not remove', errMsg(e)); } }}><Trash2 size={14} /></Button>}</div></div>)}</div></Card>
-    {owner && <Card><CardHeader title="Danger zone" /><div className="card-body row-between wrap"><div><div className="strong">Transfer or archive</div><div className="small muted">Archiving hides the project. Your repository is never deleted automatically.</div></div><div className="row-sm"><Button onClick={() => setDialog('transfer')}>Transfer ownership</Button><Button variant="danger-outline" onClick={() => setDialog('archive')}>Archive project</Button></div></div></Card>}
-    {dialog === 'rename' && <RenameDialog p={p} onClose={() => setDialog(null)} onDone={setData} />}{dialog === 'share' && <ShareDialog p={p} onClose={() => setDialog(null)} onDone={setData} />}
-    <ConfirmDialog open={dialog === 'archive'} danger title="Archive this project?" confirmLabel="Archive project" requireText={p.name} onClose={() => setDialog(null)} onConfirm={async () => { await api.archiveProject(p.id, p.name); toast.success('Project archived'); nav('/projects'); }}><p>It will disappear from your projects. The repository on GitHub is left untouched.</p></ConfirmDialog>
+    {owner && <Card><CardHeader title={t('proj.danger')} /><div className="card-body row-between wrap"><div><div className="strong">{t('proj.transfer')}</div><div className="small muted">Archiving hides the project. Your repository is never deleted automatically.</div></div><div className="row-sm"><Button onClick={() => setDialog('transfer')}>{t('proj.transfer')}</Button><Button variant="danger-outline" onClick={() => setDialog('archive')}>{t('proj.archive')}</Button></div></div></Card>}
+    {dialog === 'rename' && <RenameDialog p={p} onClose={() => setDialog(null)} onDone={setData} />}
+    {dialog === 'share' && <ShareDialog p={p} onClose={() => setDialog(null)} onDone={setData} />}
+    <ConfirmDialog open={dialog === 'archive'} danger title="Archive this project?" confirmLabel={t('proj.archive')} requireText={p.name} onClose={() => setDialog(null)} onConfirm={async () => { await api.archiveProject(p.id, p.name); toast.success('Project archived'); nav('/projects'); }}><p>It will disappear from your projects. The repository on GitHub is left untouched.</p></ConfirmDialog>
     {dialog === 'transfer' && <TransferDialog p={p} onClose={() => setDialog(null)} onDone={() => nav('/projects')} />}
   </div></div>;
 }
@@ -111,7 +128,10 @@ function SetupChecklistCard({ p, canEdit, onSaved }: { p: Project; canEdit: bool
   );
 }
 
+const isHexColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim());
+
 function ConfigCard({ p, canEdit, onSaved }: { p: Project; canEdit: boolean; onSaved: (p: Project) => void }) {
+  const { t } = useI18n();
   const toast = useToast();
   const [vals, setVals] = useState<Record<string, string | boolean>>(() => ({ ...(p.config ?? {}) }) as Record<string, string | boolean>);
   const [busy, setBusy] = useState(false);
@@ -120,25 +140,41 @@ function ConfigCard({ p, canEdit, onSaved }: { p: Project; canEdit: boolean; onS
   const keys = Object.keys(p.config ?? {});
   const dirty = JSON.stringify(vals) !== configKey;
   const save = async () => { setBusy(true); try { onSaved(await api.updateProjectConfig(p.id, vals)); toast.success('Configuration saved', 'Applies to future deployments of your repository.'); } catch (e) { toast.error('Could not save', errMsg(e)); } finally { setBusy(false); } };
-  return <Card><CardHeader title="Configuration" description="Values you provided when creating the project." /><div className="card-body stack">{keys.length === 0 ? <p className="muted small">This template has no configuration values.</p> : keys.map((k) => {
+  return <Card><CardHeader title={t('proj.config')} description={t('proj.configSub')} /><div className="card-body stack">{keys.length === 0 ? <p className="muted small">This template has no configuration values.</p> : keys.map((k) => {
     const label = k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
-    return typeof (p.config ?? {})[k] === 'boolean'
-      ? <label key={k} className="checkbox"><input type="checkbox" checked={!!vals[k]} disabled={!canEdit} onChange={(e) => setVals({ ...vals, [k]: e.target.checked })} /><span>{label}</span></label>
-      : <TextField key={k} label={label} value={String(vals[k] ?? '')} disabled={!canEdit} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />;
+    const raw = (p.config ?? {})[k];
+    if (typeof raw === 'boolean') {
+      return <label key={k} className="checkbox"><input type="checkbox" checked={!!vals[k]} disabled={!canEdit} onChange={(e) => setVals({ ...vals, [k]: e.target.checked })} /><span>{label}</span></label>;
+    }
+    if (/color/i.test(k) || isHexColor(raw)) {
+      const hex = isHexColor(vals[k]) ? String(vals[k]) : '#a70b18';
+      return (
+        <Field key={k} label={label}>
+          <div className="row">
+            <input type="color" className="input" style={{ width: 56, padding: 3 }} value={hex} disabled={!canEdit} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} aria-label={label} />
+            <TextField value={String(vals[k] ?? '')} disabled={!canEdit} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />
+          </div>
+        </Field>
+      );
+    }
+    return <TextField key={k} label={label} value={String(vals[k] ?? '')} disabled={!canEdit} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />;
   })}
-    {canEdit && keys.length > 0 && <div><Button variant="primary" loading={busy} disabled={!dirty} onClick={save}>Save configuration</Button></div>}</div></Card>;
+    {canEdit && keys.length > 0 && <div><Button variant="primary" loading={busy} disabled={!dirty} onClick={save}>{t('proj.saveConfig')}</Button></div>}</div></Card>;
 }
 function RenameDialog({ p, onClose, onDone }: { p: Project; onClose: () => void; onDone: (p: Project) => void }) {
+  const { t } = useI18n();
   const [name, setName] = useState(p.name); const [busy, setBusy] = useState(false); const toast = useToast();
-  return <Modal open onClose={onClose} title="Rename project" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={name.trim().length < 2 || name === p.name} onClick={async () => { setBusy(true); try { onDone(await api.renameProject(p.id, name)); onClose(); } catch (e) { toast.error('Could not rename', errMsg(e)); } finally { setBusy(false); } }}>Save</Button></>}><TextField label="Project name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus /></Modal>;
+  return <Modal open onClose={onClose} title={t('proj.rename')} footer={<><Button onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" loading={busy} disabled={name.trim().length < 2 || name === p.name} onClick={async () => { setBusy(true); try { onDone(await api.renameProject(p.id, name)); onClose(); } catch (e) { toast.error('Could not rename', errMsg(e)); } finally { setBusy(false); } }}>{t('common.save')}</Button></>}><TextField label={t('proj.projectName')} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus /></Modal>;
 }
 function ShareDialog({ p, onClose, onDone }: { p: Project; onClose: () => void; onDone: (p: Project) => void }) {
+  const { t } = useI18n();
   const [email, setEmail] = useState(''); const [role, setRole] = useState<'editor' | 'viewer'>('viewer'); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  return <Modal open onClose={onClose} title="Share project" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!email} onClick={async () => { setBusy(true); setErr(null); try { onDone(await api.addMember(p.id, email, role)); onClose(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } }}>Share</Button></>}>
+  return <Modal open onClose={onClose} title={t('proj.share')} footer={<><Button onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" loading={busy} disabled={!email} onClick={async () => { setBusy(true); setErr(null); try { onDone(await api.addMember(p.id, email, role)); onClose(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } }}>{t('proj.share')}</Button></>}>
     <div className="stack">{err && <Alert tone="danger">{err}</Alert>}<TextField label="Their email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} help="They need an account already." autoFocus /><SelectField label="Access" value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')}><option value="viewer">Viewer — can see the project</option><option value="editor">Editor — can also rename and change configuration</option></SelectField></div></Modal>;
 }
 function TransferDialog({ p, onClose, onDone }: { p: Project; onClose: () => void; onDone: () => void }) {
+  const { t } = useI18n();
   const [email, setEmail] = useState(''); const [confirm, setConfirm] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null); const toast = useToast();
-  return <Modal open onClose={onClose} title="Transfer ownership" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="danger" loading={busy} disabled={!email || confirm !== p.name} onClick={async () => { setBusy(true); setErr(null); try { await api.transferProject(p.id, email, confirm); toast.success('Ownership transferred'); onDone(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } }}>Transfer</Button></>}>
+  return <Modal open onClose={onClose} title={t('proj.transfer')} footer={<><Button onClick={onClose}>{t('common.cancel')}</Button><Button variant="danger" loading={busy} disabled={!email || confirm !== p.name} onClick={async () => { setBusy(true); setErr(null); try { await api.transferProject(p.id, email, confirm); toast.success('Ownership transferred'); onDone(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } }}>{t('proj.transfer')}</Button></>}>
     <div className="stack">{err && <Alert tone="danger">{err}</Alert>}<Alert tone="warning">You’ll become an editor. Only the new owner can undo this.</Alert><TextField label="New owner’s email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /><TextField label={`Type “${p.name}” to confirm`} value={confirm} onChange={(e) => setConfirm(e.target.value)} /></div></Modal>;
 }

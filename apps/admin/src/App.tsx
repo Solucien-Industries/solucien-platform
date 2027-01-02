@@ -5,7 +5,7 @@ import { Activity, BadgePercent, Bell, Boxes, CornerDownLeft, CreditCard, Folder
 import { useAuth } from '@solucien/auth/react';
 import type { ModuleId } from '@solucien/config';
 import type { MfaSetupResult } from '@solucien/types';
-import { Alert, Avatar, Button, LocaleToggle, Logo, Modal, PageLoading, TextField, useAsync, useDebounced, useToast } from '@solucien/ui';
+import { Alert, Avatar, Button, LocaleToggle, Logo, Modal, PageLoading, TextField, useAsync, useDebounced, useI18n, useToast } from '@solucien/ui';
 import { api, errMsg } from './api';
 import { usePlatform } from './platform';
 import { LoginPage } from './pages/Login';
@@ -25,35 +25,36 @@ type GlassStyle = 'ocean' | 'solucien' | 'midnight';
 const GLASS_ORDER: GlassStyle[] = ['ocean', 'solucien', 'midnight'];
 const GLASS_LABELS: Record<GlassStyle, string> = { ocean: 'Ocean Glass', solucien: 'Solucien Glass', midnight: 'Midnight Glass' };
 
-interface NavDef { to: string; label: string; icon: ReactNode; perm: string; module?: ModuleId; badgeKey?: 'review' | 'failed' | 'leads' | 'tickets' }
-const NAV: Array<{ section: string; items: NavDef[] }> = [
-  { section: 'Dashboard', items: [
-    { to: '/', label: 'Dashboard', icon: <LayoutDashboard size={17} />, perm: 'dashboard.view' },
-    { to: '/monitoring', label: 'Monitoring & funnel', icon: <Activity size={17} />, perm: 'dashboard.view' },
+interface NavDef { to: string; labelKey: string; fallback: string; icon: ReactNode; perm: string; module?: ModuleId; badgeKey?: 'review' | 'failed' | 'leads' | 'tickets' }
+const NAV: Array<{ sectionKey: string; items: NavDef[] }> = [
+  { sectionKey: 'adm.secDashboard', items: [
+    { to: '/', labelKey: 'adm.navDashboard', fallback: 'Dashboard', icon: <LayoutDashboard size={17} />, perm: 'dashboard.view' },
+    { to: '/monitoring', labelKey: 'adm.navMonitoring', fallback: 'Monitoring & funnel', icon: <Activity size={17} />, perm: 'dashboard.view' },
   ] },
-  { section: 'Marketplace', items: [
-    { to: '/templates', label: 'Templates', icon: <Boxes size={17} />, perm: 'template.view', module: 'marketplace', badgeKey: 'review' },
-    { to: '/provisioning', label: 'Provisioning', icon: <Workflow size={17} />, perm: 'template.view_provisioning', module: 'marketplace', badgeKey: 'failed' },
-    { to: '/sources', label: 'Sources & GitHub', icon: <GitBranch size={17} />, perm: 'template.view', module: 'marketplace' },
-    { to: '/projects', label: 'Customer projects', icon: <FolderGit2 size={17} />, perm: 'project.support_view', module: 'marketplace' },
+  { sectionKey: 'adm.secMarketplace', items: [
+    { to: '/templates', labelKey: 'adm.navTemplates', fallback: 'Templates', icon: <Boxes size={17} />, perm: 'template.view', module: 'marketplace', badgeKey: 'review' },
+    { to: '/provisioning', labelKey: 'adm.navProvisioning', fallback: 'Provisioning', icon: <Workflow size={17} />, perm: 'template.view_provisioning', module: 'marketplace', badgeKey: 'failed' },
+    { to: '/sources', labelKey: 'adm.navSources', fallback: 'Sources & GitHub', icon: <GitBranch size={17} />, perm: 'template.view', module: 'marketplace' },
+    { to: '/projects', labelKey: 'adm.navProjects', fallback: 'Customer projects', icon: <FolderGit2 size={17} />, perm: 'project.support_view', module: 'marketplace' },
   ] },
-  { section: 'Commerce', items: [
-    { to: '/payments', label: 'Payments', icon: <CreditCard size={17} />, perm: 'payment.view', module: 'payments' },
-    { to: '/subscriptions', label: 'Subscriptions', icon: <Layers size={17} />, perm: 'subscription.view' },
-    { to: '/promotions', label: 'Promotions', icon: <BadgePercent size={17} />, perm: 'promotion.view', module: 'promotions' },
-    { to: '/leads', label: 'Sales leads', icon: <MessageSquare size={17} />, perm: 'lead.view', badgeKey: 'leads' },
+  { sectionKey: 'adm.secCommerce', items: [
+    { to: '/payments', labelKey: 'adm.navPayments', fallback: 'Payments', icon: <CreditCard size={17} />, perm: 'payment.view', module: 'payments' },
+    { to: '/subscriptions', labelKey: 'adm.navSubscriptions', fallback: 'Subscriptions', icon: <Layers size={17} />, perm: 'subscription.view' },
+    { to: '/promotions', labelKey: 'adm.navPromotions', fallback: 'Promotions', icon: <BadgePercent size={17} />, perm: 'promotion.view', module: 'promotions' },
+    { to: '/leads', labelKey: 'adm.navLeads', fallback: 'Sales leads', icon: <MessageSquare size={17} />, perm: 'lead.view', badgeKey: 'leads' },
   ] },
-  { section: 'System', items: [
-    { to: '/support', label: 'Support & notices', icon: <LifeBuoy size={17} />, perm: 'support.view', badgeKey: 'tickets' },
-    { to: '/users', label: 'Users', icon: <UsersIcon size={17} />, perm: 'user.view' },
-    { to: '/roles', label: 'Roles & permissions', icon: <ShieldCheck size={17} />, perm: 'role.view' },
-    { to: '/settings', label: 'Platform settings', icon: <Settings2 size={17} />, perm: 'config.view' },
-    { to: '/audit', label: 'Audit log', icon: <History size={17} />, perm: 'audit.view' },
+  { sectionKey: 'adm.secSystem', items: [
+    { to: '/support', labelKey: 'adm.navSupport', fallback: 'Support & notices', icon: <LifeBuoy size={17} />, perm: 'support.view', badgeKey: 'tickets' },
+    { to: '/users', labelKey: 'adm.navUsers', fallback: 'Users', icon: <UsersIcon size={17} />, perm: 'user.view' },
+    { to: '/roles', labelKey: 'adm.navRoles', fallback: 'Roles & permissions', icon: <ShieldCheck size={17} />, perm: 'role.view' },
+    { to: '/settings', labelKey: 'adm.navSettings', fallback: 'Platform settings', icon: <Settings2 size={17} />, perm: 'config.view' },
+    { to: '/audit', labelKey: 'adm.navAudit', fallback: 'Audit log', icon: <History size={17} />, perm: 'audit.view' },
   ] },
 ];
 
 function StaffMfaModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
+  const { t } = useI18n();
   const mfa = useAsync(() => (open ? api.mfaStatus() : Promise.resolve(null)), [open]);
   const [setup, setSetup] = useState<MfaSetupResult | null>(null);
   const [code, setCode] = useState('');
@@ -61,7 +62,7 @@ function StaffMfaModal({ open, onClose }: { open: boolean; onClose: () => void }
   const [disablePw, setDisablePw] = useState('');
   if (!open) return null;
   return (
-    <Modal open onClose={() => { setSetup(null); setCode(''); setCodes(null); onClose(); }} title="My security & two-factor sign-in" footer={<Button onClick={onClose}>Close</Button>}>
+    <Modal open onClose={() => { setSetup(null); setCode(''); setCodes(null); onClose(); }} title={t('adm.cmdSecurity')} footer={<Button onClick={onClose}>{t('common.close')}</Button>}>
       <div className="stack">
         {mfa.data?.enabled ? <>
           <Alert tone="success" title="Two-factor sign-in is active">Recovery codes remaining: <strong className="tabular">{mfa.data.recoveryCodesRemaining}</strong></Alert>
@@ -112,7 +113,7 @@ function QuickJump({
 }: {
   open: boolean;
   onClose: () => void;
-  sections: Array<{ section: string; items: NavDef[] }>;
+  sections: Array<{ sectionKey: string; items: NavDef[] }>;
   counts: { review: number; failed: number; leads: number; tickets: number };
   glassLabel: string;
   onCycleGlass: () => void;
@@ -121,6 +122,7 @@ function QuickJump({
 }) {
   const nav = useNavigate();
   const { can } = useAuth();
+  const { t } = useI18n();
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 200);
   const [active, setActive] = useState(0);
@@ -142,13 +144,13 @@ function QuickJump({
       if (cancelled) return;
       const out: CmdItem[] = [];
       for (const tpl of (tpls?.data ?? []).slice(0, 4)) {
-        out.push({ id: `tpl:${tpl.id}`, group: 'Templates', label: tpl.name, hint: tpl.status.replace('_', ' '), icon: <Boxes size={16} />, run: () => { nav(`/templates/${tpl.id}`); onClose(); } });
+        out.push({ id: `tpl:${tpl.id}`, group: t('adm.navTemplates'), label: tpl.name, hint: tpl.status.replace('_', ' '), icon: <Boxes size={16} />, run: () => { nav(`/templates/${tpl.id}`); onClose(); } });
       }
       for (const u of (usrs?.data ?? []).slice(0, 4)) {
-        out.push({ id: `usr:${u.id}`, group: 'Users', label: u.name || u.email, hint: u.email, icon: <UsersIcon size={16} />, run: () => { nav('/users'); onClose(); } });
+        out.push({ id: `usr:${u.id}`, group: t('adm.navUsers'), label: u.name || u.email, hint: u.email, icon: <UsersIcon size={16} />, run: () => { nav('/users'); onClose(); } });
       }
       for (const p of (prjs?.data ?? []).slice(0, 4)) {
-        out.push({ id: `prj:${p.id}`, group: 'Projects', label: p.name, hint: p.status, icon: <FolderGit2 size={16} />, run: () => { nav('/projects'); onClose(); } });
+        out.push({ id: `prj:${p.id}`, group: t('adm.tabProjects'), label: p.name, hint: p.status, icon: <FolderGit2 size={16} />, run: () => { nav('/projects'); onClose(); } });
       }
       setEntities(out);
       setSearching(false);
@@ -160,8 +162,8 @@ function QuickJump({
     const pageCmds: CmdItem[] = sections.flatMap((s) =>
       s.items.map((i) => ({
         id: `nav:${i.to}`,
-        group: s.section,
-        label: i.label,
+        group: t(s.sectionKey),
+        label: t(i.labelKey, i.fallback),
         hint: i.to,
         icon: i.icon,
         badge: i.badgeKey ? counts[i.badgeKey] : 0,
@@ -169,21 +171,18 @@ function QuickJump({
       })),
     );
     const actionCmds: CmdItem[] = [
-      { id: 'act:theme', group: 'Quick actions', label: 'Switch dashboard theme', hint: glassLabel, icon: <Palette size={16} />, run: () => { onCycleGlass(); } },
-      { id: 'act:mfa', group: 'Quick actions', label: 'My security & two-factor sign-in', hint: '2FA', icon: <ShieldCheck size={16} />, run: () => { onClose(); onOpenMfa(); } },
-      { id: 'act:logout', group: 'Quick actions', label: 'Sign out', hint: 'End session', icon: <LogOut size={16} />, run: () => { onClose(); onLogout(); } },
+      { id: 'act:theme', group: t('adm.cmdQuickActions'), label: t('adm.cmdSwitchTheme'), hint: glassLabel, icon: <Palette size={16} />, run: () => { onCycleGlass(); } },
+      { id: 'act:mfa', group: t('adm.cmdQuickActions'), label: t('adm.cmdSecurity'), hint: '2FA', icon: <ShieldCheck size={16} />, run: () => { onClose(); onOpenMfa(); } },
+      { id: 'act:logout', group: t('adm.cmdQuickActions'), label: t('adm.signOut'), hint: t('adm.cmdEndSession'), icon: <LogOut size={16} />, run: () => { onClose(); onLogout(); } },
     ];
     return [...pageCmds, ...actionCmds];
-  }, [sections, counts, glassLabel, nav, onClose, onCycleGlass, onOpenMfa, onLogout]);
+  }, [sections, counts, glassLabel, nav, onClose, onCycleGlass, onOpenMfa, onLogout, t]);
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
     if (!term) return allCommands;
     const base = allCommands.filter(
-      (c) =>
-        c.label.toLowerCase().includes(term) ||
-        c.group.toLowerCase().includes(term) ||
-        (c.hint ?? '').toLowerCase().includes(term),
+      (c) => c.label.toLowerCase().includes(term) || c.group.toLowerCase().includes(term) || (c.hint ?? '').toLowerCase().includes(term),
     );
     return [...entities, ...base];
   }, [allCommands, entities, q]);
@@ -201,25 +200,15 @@ function QuickJump({
 
   useEffect(() => {
     if (!open) return;
-    setQ('');
-    setActive(0);
+    setQ(''); setActive(0);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const focusTimer = setTimeout(() => inputRef.current?.focus(), 0);
     return () => { clearTimeout(focusTimer); document.body.style.overflow = prevOverflow; };
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    setActive(0);
-  }, [q, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${active}"]`);
-    el?.scrollIntoView({ block: 'nearest' });
-  }, [active, open]);
-
+  useEffect(() => { if (open) setActive(0); }, [q, open]);
+  useEffect(() => { if (open) listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${active}"]`)?.scrollIntoView({ block: 'nearest' }); }, [active, open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -234,71 +223,41 @@ function QuickJump({
 
   if (!open) return null;
   return createPortal(
-    <div
-      className="v2-cmd-overlay"
-      role="presentation"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
+    <div className="v2-cmd-overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="v2-cmd-panel" role="dialog" aria-modal="true" aria-label="Quick jump">
         <div className="v2-cmd-search">
           <Search size={17} className="v2-cmd-search-icon" aria-hidden />
-          <input
-            ref={inputRef}
-            type="text"
-            className="v2-cmd-input"
-            placeholder="Jump to a page, action, or setting…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            aria-label="Search commands"
-            autoComplete="off"
-            spellCheck={false}
-          />
+          <input ref={inputRef} type="text" className="v2-cmd-input" placeholder={t('adm.cmdPlaceholder')} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search commands" autoComplete="off" spellCheck={false} />
           <button type="button" className="v2-cmd-esc" onClick={onClose} aria-label="Close quick jump">Esc</button>
         </div>
-
         <div className="v2-cmd-list" ref={listRef} role="listbox" aria-label="Commands">
           {grouped.length === 0 ? (
-            <div className="v2-cmd-empty">
-              <Search size={18} aria-hidden />
-              <div>No matching pages or actions for “{q}”.</div>
+            <div className="v2-cmd-empty"><Search size={18} aria-hidden /><div>{t('adm.cmdNoResults')} “{q}”.</div></div>
+          ) : grouped.map((g) => (
+            <div key={g.name} className="v2-cmd-group">
+              <div className="v2-cmd-group-label">{g.name}</div>
+              {g.items.map(({ item, flatIdx }) => {
+                const isActive = flatIdx === active;
+                return (
+                  <button key={item.id} type="button" role="option" aria-selected={isActive} data-cmd-idx={flatIdx} className={`v2-cmd-item${isActive ? ' active' : ''}`} onMouseEnter={() => setActive(flatIdx)} onClick={item.run}>
+                    <span className="v2-cmd-icon">{item.icon}</span>
+                    <span className="v2-cmd-label truncate">{item.label}</span>
+                    {(item.badge ?? 0) > 0 && <span className="v2-cmd-badge">{item.badge! > 99 ? '99+' : item.badge}</span>}
+                    {item.hint && <span className="v2-cmd-hint mono">{item.hint}</span>}
+                    {isActive && <span className="v2-cmd-enter" aria-hidden><CornerDownLeft size={13} /></span>}
+                  </button>
+                );
+              })}
             </div>
-          ) : (
-            grouped.map((g) => (
-              <div key={g.name} className="v2-cmd-group">
-                <div className="v2-cmd-group-label">{g.name}</div>
-                {g.items.map(({ item, flatIdx }) => {
-                  const isActive = flatIdx === active;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="option"
-                      aria-selected={isActive}
-                      data-cmd-idx={flatIdx}
-                      className={`v2-cmd-item${isActive ? ' active' : ''}`}
-                      onMouseEnter={() => setActive(flatIdx)}
-                      onClick={item.run}
-                    >
-                      <span className="v2-cmd-icon">{item.icon}</span>
-                      <span className="v2-cmd-label truncate">{item.label}</span>
-                      {(item.badge ?? 0) > 0 && <span className="v2-cmd-badge">{item.badge! > 99 ? '99+' : item.badge}</span>}
-                      {item.hint && <span className="v2-cmd-hint mono">{item.hint}</span>}
-                      {isActive && <span className="v2-cmd-enter" aria-hidden><CornerDownLeft size={13} /></span>}
-                    </button>
-                  );
-                })}
-              </div>
-            ))
-          )}
+          ))}
         </div>
-
         <div className="v2-cmd-footer">
           <div className="v2-cmd-keys">
-            <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
-            <span><kbd>↵</kbd> Open</span>
-            <span><kbd>Esc</kbd> Close</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd> {t('adm.cmdNavigate')}</span>
+            <span><kbd>↵</kbd> {t('adm.cmdOpen')}</span>
+            <span><kbd>Esc</kbd> {t('adm.cmdClose')}</span>
           </div>
-          <span className="mono">{searching ? 'Searching…' : `${filtered.length} result${filtered.length === 1 ? '' : 's'}`}</span>
+          <span className="mono">{searching ? t('adm.cmdSearching') : `${filtered.length} ${filtered.length === 1 ? t('adm.cmdResult') : t('adm.cmdResults')}`}</span>
         </div>
       </div>
     </div>,
@@ -308,6 +267,7 @@ function QuickJump({
 
 function Shell() {
   const { user, can, logout, loading } = useAuth(); const { config } = usePlatform(); const loc = useLocation(); const nav = useNavigate();
+  const { t, setLocale } = useI18n();
   const toast = useToast();
   const [open, setOpen] = useState(false); const [jumpOpen, setJumpOpen] = useState(false); const [mfaOpen, setMfaOpen] = useState(false); const [bellOpen, setBellOpen] = useState(false);
   const [glass, setGlass] = useState<GlassStyle>(() => {
@@ -316,11 +276,18 @@ function Shell() {
   });
   const [counts, setCounts] = useState<{ review: number; failed: number; leads: number; tickets: number; pub: number; totalTpl: number }>({ review: 0, failed: 0, leads: 0, tickets: 0, pub: 0, totalTpl: 0 });
 
+  // Respect persisted user locale preference on login when localStorage wasn't explicitly overridden in this session
+  useEffect(() => {
+    if (user?.locale && (user.locale === 'en' || user.locale === 'af' || user.locale === 'fr')) {
+      try { if (!localStorage.getItem('sl-locale')) setLocale(user.locale); } catch { /* ignore */ }
+    }
+  }, [user?.locale, setLocale]);
+
   const cycleGlass = () => {
     const next = GLASS_ORDER[(GLASS_ORDER.indexOf(glass) + 1) % GLASS_ORDER.length]!;
     setGlass(next);
     try { localStorage.setItem('sl-admin-glass', next); } catch { /* ignore */ }
-    toast.info('Theme updated', GLASS_LABELS[next]);
+    toast.info(t('adm.themeUpdated'), GLASS_LABELS[next]);
   };
 
   useEffect(() => {
@@ -362,11 +329,10 @@ function Shell() {
 
   if (loading) return <div style={{ padding: 40 }}><PageLoading /></div>;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
-  if (!can('admin.access')) return <div style={{ padding: 40, maxWidth: 520, margin: '0 auto' }}><Alert tone="warning" title="Your account cannot access the admin panel" action={<Button size="sm" onClick={() => void logout()}>Sign out</Button>}>Ask a super admin to assign you an administrative role.</Alert></div>;
+  if (!can('admin.access')) return <div style={{ padding: 40, maxWidth: 520, margin: '0 auto' }}><Alert tone="warning" title="Your account cannot access the admin panel" action={<Button size="sm" onClick={() => void logout()}>{t('adm.signOut')}</Button>}>Ask a super admin to assign you an administrative role.</Alert></div>;
 
   const visible = NAV.map((s) => ({ ...s, items: s.items.filter((i) => can(i.perm) && (!i.module || config.modules[i.module])) })).filter((s) => s.items.length);
-  const flatItems = visible.flatMap((s) => s.items);
-  const firstAllowed = flatItems[0]?.to ?? '/';
+  const firstAllowed = visible.flatMap((s) => s.items)[0]?.to ?? '/';
   const totalAlerts = counts.review + counts.failed + counts.leads + counts.tickets;
   const pubPct = counts.totalTpl > 0 ? Math.round((counts.pub / counts.totalTpl) * 100) : 0;
 
@@ -376,17 +342,17 @@ function Shell() {
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Primary">
         <div className="sidebar-head">
           <Logo name={config.brand.name} />
-          <div className="sidebar-sub">Control center · {config.environment}</div>
+          <div className="sidebar-sub">{t('adm.controlCenter')} · {config.environment}</div>
         </div>
         {visible.map((s) => (
-          <div key={s.section}>
-            <div className="nav-section">{s.section}</div>
+          <div key={s.sectionKey}>
+            <div className="nav-section">{t(s.sectionKey)}</div>
             {s.items.map((i) => {
               const badge = i.badgeKey ? counts[i.badgeKey] : 0;
               return (
                 <NavLink key={i.to} to={i.to} end={i.to === '/'} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={() => setOpen(false)}>
                   {i.icon}
-                  <span className="truncate">{i.label}</span>
+                  <span className="truncate">{t(i.labelKey, i.fallback)}</span>
                   {badge > 0 && <span className="nav-count">{badge > 99 ? '99+' : badge}</span>}
                 </NavLink>
               );
@@ -396,11 +362,11 @@ function Shell() {
         <div className="sidebar-footer">
           {counts.totalTpl > 0 && (
             <div className="sidebar-meter">
-              <div className="sidebar-meter-row"><span>Published</span><strong className="tabular">{counts.pub} of {counts.totalTpl}</strong></div>
+              <div className="sidebar-meter-row"><span>{t('adm.published')}</span><strong className="tabular">{counts.pub} {t('adm.of')} {counts.totalTpl}</strong></div>
               <div className="sidebar-meter-track"><div className="sidebar-meter-fill" style={{ width: `${pubPct}%` }} /></div>
             </div>
           )}
-          <button type="button" className="sidebar-user-btn" onClick={() => setMfaOpen(true)} title="Manage two-factor security">
+          <button type="button" className="sidebar-user-btn" onClick={() => setMfaOpen(true)} title={t('adm.cmdSecurity')}>
             <Avatar name={user.name} />
             <div className="grow truncate"><div className="truncate strong">{user.name}</div><small className="truncate">{user.role.replace('_', ' ')} · 2FA</small></div>
           </button>
@@ -412,39 +378,39 @@ function Shell() {
             <Button variant="ghost" icon className="menu-toggle" aria-label="Open navigation" onClick={() => setOpen(true)}><Menu size={18} /></Button>
             <button type="button" className="v2-search-pill" onClick={() => setJumpOpen(true)}>
               <Search size={15} />
-              <span>Search templates, users, jobs, audit…</span>
+              <span>{t('adm.searchPlaceholder')}</span>
               <kbd>Ctrl K</kbd>
             </button>
             <span className="v2-env-chip"><span className={`env-dot ${config.provisioningMode === 'sandbox' ? 'sandbox' : ''}`} aria-hidden />{config.provisioningMode}</span>
           </div>
           <div className="v2-top-actions">
-            <div className="v2-top-locale"><LocaleToggle /></div>
-            <button type="button" className="v2-icon-pill" aria-label={`Switch theme (${GLASS_LABELS[glass]})`} title={`Theme: ${GLASS_LABELS[glass]} — click to switch`} onClick={cycleGlass}>
+            <div className="v2-top-locale"><LocaleToggle onSelect={(l) => { void api.setLocale(l).catch(() => undefined); }} /></div>
+            <button type="button" className="v2-icon-pill" aria-label={`Switch theme (${GLASS_LABELS[glass]})`} title={`Theme: ${GLASS_LABELS[glass]}`} onClick={cycleGlass}>
               <Palette size={16} />
             </button>
             <div className="v2-bell-wrap">
-              <button type="button" className="v2-icon-pill bright" aria-label="Attention queues" onClick={() => setBellOpen((v) => !v)}>
+              <button type="button" className="v2-icon-pill bright" aria-label={t('adm.needsAttention')} onClick={() => setBellOpen((v) => !v)}>
                 <Bell size={16} />
                 {totalAlerts > 0 && <span className="v2-bell-dot">{totalAlerts > 9 ? '9+' : totalAlerts}</span>}
               </button>
               {bellOpen && (
                 <div className="v2-bell-pop stack-sm">
                   <div className="row-between" style={{ padding: '2px 4px 6px', borderBottom: '1px solid var(--border)' }}>
-                    <strong className="small">Needs attention</strong>
-                    <span className="small muted tabular">{totalAlerts} total</span>
+                    <strong className="small">{t('adm.needsAttention')}</strong>
+                    <span className="small muted tabular">{totalAlerts} {t('adm.total')}</span>
                   </div>
-                  {can('template.view') && <Link to="/templates?status=in_review" className="v2-bell-item"><span>Awaiting review</span><strong className="mono">{counts.review}</strong></Link>}
-                  {can('template.view_provisioning') && <Link to="/provisioning?status=failed" className="v2-bell-item"><span>Failed jobs</span><strong className="mono">{counts.failed}</strong></Link>}
-                  {can('lead.view') && <Link to="/leads?status=new" className="v2-bell-item"><span>New sales leads</span><strong className="mono">{counts.leads}</strong></Link>}
-                  {can('support.view') && <Link to="/support?status=open" className="v2-bell-item"><span>Open tickets</span><strong className="mono">{counts.tickets}</strong></Link>}
+                  {can('template.view') && <Link to="/templates?status=in_review" className="v2-bell-item"><span>{t('adm.awaitingReview')}</span><strong className="mono">{counts.review}</strong></Link>}
+                  {can('template.view_provisioning') && <Link to="/provisioning?status=failed" className="v2-bell-item"><span>{t('adm.failedJobs')}</span><strong className="mono">{counts.failed}</strong></Link>}
+                  {can('lead.view') && <Link to="/leads?status=new" className="v2-bell-item"><span>{t('adm.newLeads')}</span><strong className="mono">{counts.leads}</strong></Link>}
+                  {can('support.view') && <Link to="/support?status=open" className="v2-bell-item"><span>{t('adm.openTickets')}</span><strong className="mono">{counts.tickets}</strong></Link>}
                 </div>
               )}
             </div>
-            <button type="button" className="v2-top-user" onClick={() => setMfaOpen(true)} title="Manage two-factor security">
+            <button type="button" className="v2-top-user" onClick={() => setMfaOpen(true)} title={t('adm.cmdSecurity')}>
               <Avatar name={user.name} />
               <div className="v2-top-user-meta"><strong>{user.name}</strong><small>{user.role.replace('_', ' ')}</small></div>
             </button>
-            <button type="button" className="v2-icon-pill" aria-label="Sign out" title="Sign out" onClick={async () => { await logout(); nav('/login'); }}>
+            <button type="button" className="v2-icon-pill" aria-label={t('adm.signOut')} title={t('adm.signOut')} onClick={async () => { await logout(); nav('/login'); }}>
               <LogOut size={15} />
             </button>
           </div>

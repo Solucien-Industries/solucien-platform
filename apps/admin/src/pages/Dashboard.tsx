@@ -1,25 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Activity,
-  AlertTriangle,
-  ArrowRight,
-  Boxes,
-  CheckCircle2,
-  ClipboardCheck,
-  Clock,
-  DollarSign,
-  History,
-  LifeBuoy,
-  MessageSquare,
-  Plus,
-  RefreshCw,
-  TrendingUp,
-  Users,
-  Workflow,
+  Activity, AlertTriangle, ArrowRight, Boxes, CheckCircle2, ClipboardCheck, Clock,
+  DollarSign, History, LifeBuoy, MessageSquare, Plus, RefreshCw, TrendingUp, Users, Workflow,
 } from 'lucide-react';
 import { formatMoney, fromMinor, toMinor } from '@solucien/utils';
-import { EmptyState, ErrorState, PageLoading, useAsync } from '@solucien/ui';
+import { EmptyState, ErrorState, PageLoading, useAsync, useI18n } from '@solucien/ui';
 import { useAuth } from '@solucien/auth/react';
 import { api } from '../api';
 import { usePlatform } from '../platform';
@@ -27,15 +13,9 @@ import { V2BarChart, V2DonutChart, type DonutSegment } from '../components/V2Cha
 
 type MetricTab = 'signups' | 'projects' | 'revenue';
 
-function greetingPrefix() {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
 export function Dashboard() {
   const [days, setDays] = useState<7 | 14 | 30>(14);
+  const { t, locale } = useI18n();
   const { data, error, loading, reload } = useAsync(() => api.dashboard(days), [days]);
   const funnel = useAsync(() => api.funnelAnalytics().catch(() => null), []);
   const { config } = usePlatform();
@@ -51,6 +31,11 @@ export function Dashboard() {
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return null;
 
+  const h = new Date().getHours();
+  const greeting = h < 12 ? t('adm.greetMorning') : h < 18 ? t('adm.greetAfternoon') : t('adm.greetEvening');
+  const dateLocale = locale === 'fr' ? 'fr-FR' : locale === 'af' ? 'af-ZA' : undefined;
+  const todayLabel = new Date().toLocaleDateString(dateLocale, { weekday: 'long', month: 'long', day: 'numeric' });
+
   const cur = config.regional.defaultCurrency;
   const tplCounts = (data.templates ?? {}) as Record<string, number>;
   const pub = tplCounts.published ?? 0;
@@ -62,7 +47,6 @@ export function Dashboard() {
   const openTickets = tickets.data?.meta?.total ?? 0;
   const attention = review + failedJobs + newLeads + openTickets;
   const firstName = (user?.name ?? 'Admin').split(' ')[0];
-  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const refreshAll = () => { reload(); funnel.reload(); prov.reload(); leads.reload(); tickets.reload(); };
 
   const activeTab: MetricTab = tab === 'revenue' && !config.modules.payments ? 'signups' : tab;
@@ -74,111 +58,45 @@ export function Dashboard() {
   const chartTotal = activeTab === 'revenue'
     ? formatMoney(data.revenueMinor, cur)
     : `${chartData.reduce((acc, d) => acc + d.value, 0).toLocaleString()}`;
-  const chartTitle = activeTab === 'signups' ? 'Account sign-ups' : activeTab === 'projects' ? 'Projects created' : 'Net revenue';
-  const chartSub = activeTab === 'signups'
-    ? `${chartTotal} new accounts in the last ${days} days`
-    : activeTab === 'projects'
-      ? `${chartTotal} provisioning requests in the last ${days} days`
-      : `${chartTotal} net of refunds across ${data.transactions} payment${data.transactions === 1 ? '' : 's'}`;
+  const chartTitle = activeTab === 'signups' ? t('adm.chartSignups') : activeTab === 'projects' ? t('adm.chartProjects') : t('adm.chartRevenue');
+  const chartSub = `${chartTotal} · ${t('adm.lastDays')} ${days} ${t('adm.days')}`;
   const chartFmt = activeTab === 'revenue' ? (n: number) => formatMoney(toMinor(n, cur), cur) : (n: number) => String(Math.round(n));
   const chartAxisFmt = activeTab === 'revenue' ? (n: number) => (n === 0 ? '0' : n >= 1000 ? `${(n / 1000).toFixed(0)}k` : String(Math.round(n))) : (n: number) => String(Math.round(n));
 
   const donutSegments: DonutSegment[] = [
-    { key: 'published', label: 'Published', value: pub, color: '#2563eb', to: '/templates?status=published' },
-    { key: 'in_review', label: 'In review', value: review, color: '#10b981', to: '/templates?status=in_review' },
-    { key: 'draft', label: 'Draft', value: draft, color: '#f59e0b', to: '/templates?status=draft' },
-    { key: 'deprecated', label: 'Retired', value: deprecated, color: '#ef4444', to: '/templates?status=deprecated' },
+    { key: 'published', label: t('adm.stPublished'), value: pub, color: '#2563eb', to: '/templates?status=published' },
+    { key: 'in_review', label: t('adm.stReview'), value: review, color: '#10b981', to: '/templates?status=in_review' },
+    { key: 'draft', label: t('adm.stDraft'), value: draft, color: '#f59e0b', to: '/templates?status=draft' },
+    { key: 'deprecated', label: t('adm.stRetired'), value: deprecated, color: '#ef4444', to: '/templates?status=deprecated' },
   ];
 
   const kpis = [
-    {
-      label: 'Active users',
-      value: data.users.toLocaleString(),
-      sub: `${data.customers.toLocaleString()} customers registered`,
-      icon: <Users size={15} />,
-      to: can('user.view') ? '/users' : undefined,
-      pill: undefined,
-    },
-    {
-      label: 'Waiting for review',
-      value: review.toLocaleString(),
-      sub: review ? 'Templates awaiting approval' : 'Review queue is clear',
-      icon: <ClipboardCheck size={15} />,
-      to: can('template.view') ? '/templates?status=in_review' : undefined,
-      pill: review > 0 ? { text: `${review} open`, tone: 'warn' } : { text: 'Clear', tone: 'ok' },
-    },
-    {
-      label: 'Live templates',
-      value: pub.toLocaleString(),
-      sub: `${draft} draft · ${deprecated} retired`,
-      icon: <Boxes size={15} />,
-      to: can('template.view') ? '/templates?status=published' : undefined,
-      pill: undefined,
-    },
-    {
-      label: 'Revenue',
-      value: config.modules.payments ? formatMoney(data.revenueMinor, cur) : 'Off',
-      sub: config.modules.payments ? `${data.transactions} payments net of refunds` : 'Payments module disabled',
-      icon: <DollarSign size={15} />,
-      to: config.modules.payments && can('payment.view') ? '/payments' : undefined,
-      pill: config.modules.payments ? { text: cur, tone: 'neutral' } : undefined,
-    },
-    {
-      label: 'New sales leads',
-      value: newLeads.toLocaleString(),
-      sub: newLeads ? 'Open quote enquiries' : 'No pending enquiries',
-      icon: <MessageSquare size={15} />,
-      to: can('lead.view') ? '/leads?status=new' : undefined,
-      pill: newLeads > 0 ? { text: `${newLeads} new`, tone: 'warn' } : undefined,
-    },
-    {
-      label: 'Conversion rate',
-      value: funnel.data?.totals ? `${funnel.data.totals.completionRate}%` : '—',
-      sub: funnel.data?.totals ? `${funnel.data.totals.ready} ready from ${funnel.data.totals.views} views` : 'No funnel events yet',
-      icon: <TrendingUp size={15} />,
-      to: '/monitoring',
-      pill: funnel.data?.totals ? { text: `${funnel.data.totals.startRate}% start`, tone: 'ok' } : undefined,
-    },
-    {
-      label: 'Open support tickets',
-      value: openTickets.toLocaleString(),
-      sub: openTickets ? 'Awaiting staff reply' : 'Inbox clear',
-      icon: <LifeBuoy size={15} />,
-      to: can('support.view') ? '/support?status=open' : undefined,
-      pill: openTickets > 0 ? { text: 'Action', tone: 'warn' } : undefined,
-    },
-    {
-      label: 'Provisioning success',
-      value: data.provisioningSuccessRate == null ? '—' : `${data.provisioningSuccessRate}%`,
-      sub: `${failedJobs} failed · ${data.activeProvisioning} running now`,
-      icon: <Activity size={15} />,
-      to: can('template.view_provisioning') ? `/provisioning${failedJobs > 0 ? '?status=failed' : ''}` : undefined,
-      pill: failedJobs > 0 ? { text: `${failedJobs} failed`, tone: 'danger' } : { text: 'Healthy', tone: 'ok' },
-    },
+    { label: t('adm.kpiUsers'), value: data.users.toLocaleString(), sub: `${data.customers.toLocaleString()} ${t('adm.kpiUsersSub')}`, icon: <Users size={15} />, to: can('user.view') ? '/users' : undefined, pill: undefined },
+    { label: t('adm.kpiReview'), value: review.toLocaleString(), sub: review ? t('adm.kpiReviewSub') : t('adm.kpiReviewClear'), icon: <ClipboardCheck size={15} />, to: can('template.view') ? '/templates?status=in_review' : undefined, pill: review > 0 ? { text: `${review} ${t('adm.open')}`, tone: 'warn' } : { text: t('adm.clear'), tone: 'ok' } },
+    { label: t('adm.kpiLive'), value: pub.toLocaleString(), sub: `${draft} ${t('adm.draft')} · ${deprecated} ${t('adm.retired')}`, icon: <Boxes size={15} />, to: can('template.view') ? '/templates?status=published' : undefined, pill: undefined },
+    { label: t('adm.kpiRevenue'), value: config.modules.payments ? formatMoney(data.revenueMinor, cur) : 'Off', sub: config.modules.payments ? `${data.transactions} ${t('adm.kpiRevenueSub')}` : '—', icon: <DollarSign size={15} />, to: config.modules.payments && can('payment.view') ? '/payments' : undefined, pill: config.modules.payments ? { text: cur, tone: 'neutral' } : undefined },
+    { label: t('adm.kpiLeads'), value: newLeads.toLocaleString(), sub: newLeads ? t('adm.kpiLeadsSub') : t('adm.kpiLeadsClear'), icon: <MessageSquare size={15} />, to: can('lead.view') ? '/leads?status=new' : undefined, pill: newLeads > 0 ? { text: `${newLeads} ${t('adm.new')}`, tone: 'warn' } : undefined },
+    { label: t('adm.kpiConv'), value: funnel.data?.totals ? `${funnel.data.totals.completionRate}%` : '—', sub: funnel.data?.totals ? `${funnel.data.totals.ready} / ${funnel.data.totals.views}` : t('adm.noFunnel'), icon: <TrendingUp size={15} />, to: '/monitoring', pill: funnel.data?.totals ? { text: `${funnel.data.totals.startRate}%`, tone: 'ok' } : undefined },
+    { label: t('adm.kpiTickets'), value: openTickets.toLocaleString(), sub: openTickets ? t('adm.kpiTicketsSub') : t('adm.kpiTicketsClear'), icon: <LifeBuoy size={15} />, to: can('support.view') ? '/support?status=open' : undefined, pill: openTickets > 0 ? { text: t('adm.action'), tone: 'warn' } : undefined },
+    { label: t('adm.kpiProv'), value: data.provisioningSuccessRate == null ? '—' : `${data.provisioningSuccessRate}%`, sub: `${failedJobs} ${t('adm.failed')} · ${data.activeProvisioning} ${t('adm.running')}`, icon: <Activity size={15} />, to: can('template.view_provisioning') ? `/provisioning${failedJobs > 0 ? '?status=failed' : ''}` : undefined, pill: failedJobs > 0 ? { text: `${failedJobs} ${t('adm.failed')}`, tone: 'danger' } : { text: t('adm.healthy'), tone: 'ok' } },
   ];
 
   const topMax = Math.max(1, ...data.topTemplates.map((r) => r.projects));
 
   return (
     <div className="v2-dash">
-      {/* Greeting header */}
       <div className="v2-greeting">
         <div>
-          <h1>{greetingPrefix()}, {firstName}</h1>
-          <p>{todayLabel} · {attention === 0 ? 'All queues are clear' : `${attention} item${attention === 1 ? '' : 's'} need${attention === 1 ? 's' : ''} your attention`}</p>
+          <h1>{greeting}, {firstName}</h1>
+          <p>{todayLabel} · {attention === 0 ? t('adm.queuesClear') : `${attention} ${attention === 1 ? t('adm.needOne') : t('adm.needMany')}`}</p>
         </div>
         <div className="v2-greet-actions">
-          {can('audit.view') && (
-            <Link to="/audit" className="v2-pill-btn"><History size={15} />Activity log</Link>
-          )}
-          <button type="button" className="v2-pill-btn" onClick={refreshAll}><RefreshCw size={14} />Refresh</button>
-          {can('template.view') && (
-            <Link to="/templates" className="v2-pill-btn dark"><Plus size={15} />New template</Link>
-          )}
+          {can('audit.view') && <Link to="/audit" className="v2-pill-btn"><History size={15} />{t('adm.activityLog')}</Link>}
+          <button type="button" className="v2-pill-btn" onClick={refreshAll}><RefreshCw size={14} />{t('adm.refresh')}</button>
+          {can('template.view') && <Link to="/templates" className="v2-pill-btn dark"><Plus size={15} />{t('adm.newTemplate')}</Link>}
         </div>
       </div>
 
-      {/* Primary analytics row: interactive bar chart + status donut */}
       <div className="v2-top-grid">
         <section className="v2-glass-card">
           <div className="v2-card-head">
@@ -193,13 +111,13 @@ export function Dashboard() {
                 ))}
               </div>
               <div className="v2-seg" role="tablist" aria-label="Metric">
-                <button type="button" role="tab" aria-selected={activeTab === 'signups'} className={activeTab === 'signups' ? 'active' : ''} onClick={() => setTab('signups')}>Sign-ups</button>
-                <button type="button" role="tab" aria-selected={activeTab === 'projects'} className={activeTab === 'projects' ? 'active' : ''} onClick={() => setTab('projects')}>Projects</button>
+                <button type="button" role="tab" aria-selected={activeTab === 'signups'} className={activeTab === 'signups' ? 'active' : ''} onClick={() => setTab('signups')}>{t('adm.tabSignups')}</button>
+                <button type="button" role="tab" aria-selected={activeTab === 'projects'} className={activeTab === 'projects' ? 'active' : ''} onClick={() => setTab('projects')}>{t('adm.tabProjects')}</button>
                 {config.modules.payments && (
-                  <button type="button" role="tab" aria-selected={activeTab === 'revenue'} className={activeTab === 'revenue' ? 'active' : ''} onClick={() => setTab('revenue')}>Revenue</button>
+                  <button type="button" role="tab" aria-selected={activeTab === 'revenue'} className={activeTab === 'revenue' ? 'active' : ''} onClick={() => setTab('revenue')}>{t('adm.tabRevenue')}</button>
                 )}
               </div>
-              <Link to="/monitoring" className="v2-pill-btn dark sm">Full metrics<ArrowRight size={13} /></Link>
+              <Link to="/monitoring" className="v2-pill-btn dark sm">{t('adm.fullMetrics')}<ArrowRight size={13} /></Link>
             </div>
           </div>
           <V2BarChart data={chartData} format={chartFmt} axisFormat={chartAxisFmt} />
@@ -208,19 +126,14 @@ export function Dashboard() {
         <section className="v2-glass-card">
           <div className="v2-card-head">
             <div>
-              <h2>Catalogue by status</h2>
-              <p>Click a segment to open Templates.</p>
+              <h2>{t('adm.statusTitle')}</h2>
+              <p>{t('adm.statusSub')}</p>
             </div>
           </div>
-          <V2DonutChart
-            segments={donutSegments}
-            centerLabel="templates"
-            onSelect={(seg) => { if (can('template.view') && seg.to) nav(seg.to); }}
-          />
+          <V2DonutChart segments={donutSegments} centerLabel={t('adm.templatesWord')} onSelect={(seg) => { if (can('template.view') && seg.to) nav(seg.to); }} />
         </section>
       </div>
 
-      {/* 2 x 4 frosted KPI tiles */}
       <div className="v2-kpi-grid">
         {kpis.map((k) => {
           const inner = (
@@ -236,51 +149,45 @@ export function Dashboard() {
               </div>
             </>
           );
-          return k.to ? (
-            <Link key={k.label} to={k.to} className="v2-kpi">{inner}</Link>
-          ) : (
-            <div key={k.label} className="v2-kpi">{inner}</div>
-          );
+          return k.to ? <Link key={k.label} to={k.to} className="v2-kpi">{inner}</Link> : <div key={k.label} className="v2-kpi">{inner}</div>;
         })}
       </div>
 
-      {/* Quick action strip */}
       <div className="v2-action-strip">
         {can('template.view') && (
           <Link to="/templates?status=in_review" className="v2-action-tile">
             <span className="v2-kpi-icon"><ClipboardCheck size={15} /></span>
-            <div className="grow"><strong>Review catalogue</strong><span>{review} waiting for approval</span></div>
+            <div className="grow"><strong>{t('adm.actReview')}</strong><span>{review} {t('adm.actReviewSub')}</span></div>
             <ArrowRight size={14} className="muted" />
           </Link>
         )}
         {can('template.view_provisioning') && (
           <Link to="/provisioning?status=failed" className="v2-action-tile">
             <span className="v2-kpi-icon"><Workflow size={15} /></span>
-            <div className="grow"><strong>Provisioning queue</strong><span>{failedJobs} failed · {data.activeProvisioning} running</span></div>
+            <div className="grow"><strong>{t('adm.actProv')}</strong><span>{failedJobs} {t('adm.failed')} · {data.activeProvisioning} {t('adm.running')}</span></div>
             <ArrowRight size={14} className="muted" />
           </Link>
         )}
         {can('support.view') && (
           <Link to="/support?status=open" className="v2-action-tile">
             <span className="v2-kpi-icon"><Clock size={15} /></span>
-            <div className="grow"><strong>Support & notices</strong><span>{openTickets} open customer ticket{openTickets === 1 ? '' : 's'}</span></div>
+            <div className="grow"><strong>{t('adm.actSupport')}</strong><span>{openTickets} {t('adm.actSupportSub')}</span></div>
             <ArrowRight size={14} className="muted" />
           </Link>
         )}
       </div>
 
-      {/* Lower analytics row */}
       <div className="v2-bottom-grid">
         <section className="v2-glass-card">
           <div className="v2-card-head">
             <div>
-              <h2>Most used templates</h2>
-              <p>Ranked by customer projects created.</p>
+              <h2>{t('adm.topTemplates')}</h2>
+              <p>{t('adm.topTemplatesSub')}</p>
             </div>
-            {can('template.view') && <Link to="/templates" className="small row-sm" style={{ color: 'var(--v2-ink-2)', fontWeight: 550 }}>All templates<ArrowRight size={13} /></Link>}
+            {can('template.view') && <Link to="/templates" className="small row-sm" style={{ color: 'var(--v2-ink-2)', fontWeight: 550 }}>{t('adm.allTemplates')}<ArrowRight size={13} /></Link>}
           </div>
           {data.topTemplates.length === 0 ? (
-            <EmptyState icon={<Boxes size={20} />} title="No projects yet" description="Template usage appears here once customers create projects." />
+            <EmptyState icon={<Boxes size={20} />} title={t('adm.noProjects')} description={t('adm.noProjectsSub')} />
           ) : (
             <div>
               {data.topTemplates.map((r, i) => (
@@ -299,17 +206,17 @@ export function Dashboard() {
         <section className="v2-glass-card">
           <div className="v2-card-head">
             <div>
-              <h2>Conversion funnel</h2>
-              <p>End-to-end customer flow across the marketplace.</p>
+              <h2>{t('adm.funnelTitle')}</h2>
+              <p>{t('adm.funnelSub')}</p>
             </div>
-            <Link to="/monitoring" className="small row-sm" style={{ color: 'var(--v2-ink-2)', fontWeight: 550 }}>Open funnel<ArrowRight size={13} /></Link>
+            <Link to="/monitoring" className="small row-sm" style={{ color: 'var(--v2-ink-2)', fontWeight: 550 }}>{t('adm.openFunnel')}<ArrowRight size={13} /></Link>
           </div>
           {funnel.data?.totals ? (
             <div className="stack-sm">
               {[
-                { label: 'Template views', value: funnel.data.totals.views, pct: 100 },
-                { label: 'Project starts', value: funnel.data.totals.starts, pct: Math.min(100, funnel.data.totals.startRate) },
-                { label: 'Projects ready', value: funnel.data.totals.ready, pct: Math.min(100, funnel.data.totals.completionRate) },
+                { label: t('adm.views'), value: funnel.data.totals.views, pct: 100 },
+                { label: t('adm.starts'), value: funnel.data.totals.starts, pct: Math.min(100, funnel.data.totals.startRate) },
+                { label: t('adm.ready'), value: funnel.data.totals.ready, pct: Math.min(100, funnel.data.totals.completionRate) },
               ].map((s) => (
                 <div key={s.label} className="v2-funnel-row">
                   <div className="row-between small"><strong>{s.label}</strong><span className="mono">{s.value.toLocaleString()} ({s.pct}%)</span></div>
@@ -318,15 +225,15 @@ export function Dashboard() {
               ))}
             </div>
           ) : (
-            <EmptyState icon={<CheckCircle2 size={20} />} title="No funnel events yet" description="Views and launches appear once customers browse templates." />
+            <EmptyState icon={<CheckCircle2 size={20} />} title={t('adm.noFunnel')} description={t('adm.noProjectsSub')} />
           )}
           {data.repeatedFailures.length > 0 && (
             <div style={{ marginTop: 6, paddingTop: 12, borderTop: '1px solid var(--v2-grid)' }}>
-              <div className="row-sm small strong" style={{ marginBottom: 6, color: '#b45309' }}><AlertTriangle size={14} />Templates with repeated failures</div>
+              <div className="row-sm small strong" style={{ marginBottom: 6, color: '#b45309' }}><AlertTriangle size={14} />{t('adm.failedJobs')}</div>
               {data.repeatedFailures.map((r) => (
                 <button key={r.templateId} type="button" className="v2-rank-row" onClick={() => nav(`/templates/${r.templateId}`)}>
                   <span className="grow small strong truncate">{r.name}</span>
-                  <span className="v2-kpi-pill danger">{r.failures} failed</span>
+                  <span className="v2-kpi-pill danger">{r.failures} {t('adm.failed')}</span>
                 </button>
               ))}
             </div>

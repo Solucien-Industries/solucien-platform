@@ -1,25 +1,38 @@
 import { Link } from 'react-router-dom';
-import { Heart, Trash2 } from 'lucide-react';
-import { Button, EmptyState, ErrorState, PageHeader, PageLoading, useAsync, useI18n, useToast } from '@solucien/ui';
+import { Heart } from 'lucide-react';
+import type { TemplateCard } from '@solucien/types';
+import { EmptyState, ErrorState, PageHeader, PageLoading, useAsync, useI18n, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
 import { TemplateTile } from './Marketplace';
+
+async function fetchAllTemplates(): Promise<TemplateCard[]> {
+  const pageSize = 50;
+  const first = await api.catalogue({ page: 1, pageSize });
+  const items = [...first.data];
+  const totalPages = Math.min(20, Math.ceil(first.meta.total / pageSize));
+  for (let p = 2; p <= totalPages; p += 1) {
+    const next = await api.catalogue({ page: p, pageSize });
+    items.push(...next.data);
+  }
+  return items;
+}
 
 export function FavoritesPage() {
   const { t } = useI18n();
   const toast = useToast();
   const favs = useAsync(() => api.favorites(), []);
-  const all = useAsync(() => api.catalogue({ pageSize: 50 }), []);
+  const all = useAsync(() => fetchAllTemplates(), []);
 
   if ((favs.loading && !favs.data) || (all.loading && !all.data)) return <div className="container page"><PageLoading /></div>;
   if (favs.error) return <div className="container page"><ErrorState error={favs.error} onRetry={favs.reload} /></div>;
   if (all.error) return <div className="container page"><ErrorState error={all.error} onRetry={all.reload} /></div>;
 
   const savedSet = new Set(favs.data ?? []);
-  const items = (all.data?.data ?? []).filter((tpl) => savedSet.has(tpl.id));
+  const items = (all.data ?? []).filter((tpl) => savedSet.has(tpl.id));
 
-  const remove = async (slug: string) => {
+  const toggle = async (tpl: TemplateCard) => {
     try {
-      await api.toggleFavorite(slug);
+      await api.toggleFavorite(tpl.slug);
       favs.reload();
       toast.success(t('saved.remove'));
     } catch (e) {
@@ -34,11 +47,8 @@ export function FavoritesPage() {
         <div className="card"><EmptyState icon={<Heart size={20} />} title={t('saved.emptyTitle')} description={t('saved.emptyDesc')} action={<Link className="btn btn-primary" to="/templates">{t('saved.browse')}</Link>} /></div>
       ) : (
         <div className="tpl-grid">
-          {items.map((tpl) => (
-            <div key={tpl.id} className="stack-sm">
-              <TemplateTile t={tpl} />
-              <div className="right"><Button size="sm" variant="ghost" onClick={() => void remove(tpl.slug)}><Trash2 size={13} />{t('saved.remove')}</Button></div>
-            </div>
+          {items.map((tpl, i) => (
+            <TemplateTile key={tpl.id} t={tpl} index={i} favorited onToggleFavorite={toggle} />
           ))}
         </div>
       )}

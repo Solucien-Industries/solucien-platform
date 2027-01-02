@@ -2,87 +2,468 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, CreditCard, FlaskConical, Plus, Printer, Receipt as ReceiptIcon, Tag, Wallet, XCircle } from 'lucide-react';
 import { formatDate, formatMoney, titleCase, toMinor } from '@solucien/utils';
+import { useAuth } from '@solucien/auth/react';
 import type { Quote, TransactionDto } from '@solucien/types';
-import { Alert, Badge, Button, Card, CardHeader, DataTable, EmptyState, ErrorState, PageHeader, PageLoading, Spinner, Stat, StatusBadge, TextField, useAsync, useToast, Checkbox } from '@solucien/ui';
+import { Alert, Badge, Button, Card, CardHeader, Checkbox, DataTable, EmptyState, ErrorState, PageHeader, PageLoading, Spinner, StatusBadge, TemplateThumb, useAsync, useI18n, useToast } from '@solucien/ui';
 import { COMPANY_INFO } from '@solucien/config';
 import { ApiError } from '@solucien/api-client';
 import { api, errMsg } from '../api';
 import { usePlatform } from '../platform';
+import { PaymentCardVisual, formatCardInput } from '../components/PaymentCardVisual';
+
+const TOPUP_PRESETS = ['25', '50', '100', '250'];
 
 export function BillingPage() {
-  const [sp] = useSearchParams(); const orderId = sp.get('order'); const { config } = usePlatform(); const tx = useAsync(() => api.myTransactions(), []); const bal = useAsync(() => api.paymentBalance(), []);
-  const [tick, setTick] = useState(0); const order = tx.data?.find((t) => t.orderId === orderId);
-  useEffect(() => { if (order?.status === 'pending' && tick < 8) { const t = setTimeout(() => { tx.reload(); setTick((n) => n + 1); }, 1500); return () => clearTimeout(t); } }, [order?.status, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (tx.error) return <div className="container page"><ErrorState error={tx.error} onRetry={tx.reload} /></div>; if (tx.loading && !tx.data) return <div className="container page"><PageLoading /></div>;
-  return <div className="container page"><div className="stack-lg"><PageHeader title="Billing" description="Your balance, payments and receipts." actions={<Link className="btn btn-primary" to="/checkout?topup=1"><Plus size={16} />Add credit</Link>} />
-    {order?.status === 'succeeded' && <Alert tone="success" title="Payment received" action={<Link className="btn btn-secondary btn-sm" to={`/receipts/${order.orderId}`}>View receipt</Link>}>Thank you — your purchase is complete.</Alert>}
-    {order?.status === 'failed' && <Alert tone="danger" title="Payment didn’t go through">{order.failureReason ?? 'Your payment was declined.'} You have not been charged.</Alert>}
-    {order?.status === 'pending' && <Alert tone="info" title="Confirming your payment"><span className="row-sm"><Spinner />This usually takes a few seconds.</span></Alert>}
-    <div className="grid grid-3"><Stat label="Store credit" value={bal.data?.length ? bal.data.map((b) => formatMoney(b.balanceMinor, b.currency)).join(' · ') : formatMoney(0, config.regional.defaultCurrency)} sub="Applied automatically at checkout when you choose" /></div>
-    <Card><CardHeader title="Payment history" /><DataTable<TransactionDto> rows={tx.data ?? []} rowKey={(t) => t.id} empty={<EmptyState icon={<CreditCard size={20} />} title="No payments yet" description="Purchases and top-ups will appear here." />}
-      columns={[{ key: 'd', header: 'Date', render: (t) => <span className="nowrap">{formatDate(t.createdAt, true)}</span> }, { key: 'm', header: 'Method', render: (t) => titleCase(t.method) }, { key: 'a', header: 'Amount', align: 'right', render: (t) => <div><span className="strong">{formatMoney(t.amountMinor, t.currency)}</span>{t.refundedMinor > 0 && <div className="small muted">{formatMoney(t.refundedMinor, t.currency)} refunded</div>}</div> },
-        { key: 's', header: 'Status', render: (t) => <StatusBadge status={t.status} /> }, { key: 'r', header: '', align: 'right', render: (t) => ['succeeded', 'partially_refunded', 'refunded'].includes(t.status) ? <Link className="btn btn-ghost btn-sm" to={`/receipts/${t.orderId}`}><ReceiptIcon size={14} />Receipt</Link> : null }]} /></Card></div></div>;
+  const [sp] = useSearchParams();
+  const orderId = sp.get('order');
+  const { config } = usePlatform();
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const tx = useAsync(() => api.myTransactions(), []);
+  const bal = useAsync(() => api.paymentBalance(), []);
+  const [tick, setTick] = useState(0);
+  const order = tx.data?.find((x) => x.orderId === orderId);
+  useEffect(() => {
+    if (order?.status === 'pending' && tick < 8) {
+      const tm = setTimeout(() => { tx.reload(); setTick((n) => n + 1); }, 1500);
+      return () => clearTimeout(tm);
+    }
+  }, [order?.status, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (tx.error) return <div className="container page"><ErrorState error={tx.error} onRetry={tx.reload} /></div>;
+  if (tx.loading && !tx.data) return <div className="container page"><PageLoading /></div>;
+  const balText = bal.data?.length ? bal.data.map((b) => formatMoney(b.balanceMinor, b.currency)).join(' · ') : formatMoney(0, config.regional.defaultCurrency);
+  return (
+    <div className="container page"><div className="stack-lg">
+      <PageHeader title={t('bill.title')} description={t('bill.desc')} actions={<Link className="btn btn-primary" to="/checkout?topup=1"><Plus size={16} />{t('bill.addCredit')}</Link>} />
+      {order?.status === 'succeeded' && <Alert tone="success" title={t('bill.received')} action={<Link className="btn btn-secondary btn-sm" to={`/receipts/${order.orderId}`}>{t('bill.receipt')}</Link>}>{t('bill.receivedBody')}</Alert>}
+      {order?.status === 'failed' && <Alert tone="danger" title={t('bill.failedTitle')}>{order.failureReason ?? 'Your payment was declined.'} You have not been charged.</Alert>}
+      {order?.status === 'pending' && <Alert tone="info" title={t('bill.pendingTitle')}><span className="row-sm"><Spinner />{t('bill.pendingBody')}</span></Alert>}
+      <div className="billing-balance-grid">
+        <div>
+          <PaymentCardVisual holder={user?.name ?? 'Account'} number="" expiry="CREDIT" subtitle="BALANCE" variant="obsidian" />
+        </div>
+        <div className="card card-pad">
+          <div className="stack-sm">
+            <span className="small muted mono" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>{t('bill.creditLabel')}</span>
+            <div className="price">{balText}</div>
+            <p className="small text-2">{t('bill.creditNote')}</p>
+            <div className="row-sm" style={{ marginTop: 6 }}><Link className="btn btn-secondary btn-sm" to="/checkout?topup=1"><Plus size={14} />{t('bill.topUp')}</Link></div>
+          </div>
+        </div>
+      </div>
+      <Card><CardHeader title={t('bill.history')} />
+        <DataTable<TransactionDto> rows={tx.data ?? []} rowKey={(x) => x.id} empty={<EmptyState icon={<CreditCard size={20} />} title={t('bill.emptyTitle')} description={t('bill.emptyDesc')} />}
+          columns={[
+            { key: 'd', header: t('bill.date'), render: (x) => <span className="nowrap">{formatDate(x.createdAt, true)}</span> },
+            { key: 'm', header: t('bill.method'), render: (x) => titleCase(x.method) },
+            { key: 'a', header: t('bill.amount'), align: 'right', render: (x) => <div><span className="strong">{formatMoney(x.amountMinor, x.currency)}</span>{x.refundedMinor > 0 && <div className="small muted">{formatMoney(x.refundedMinor, x.currency)} refunded</div>}</div> },
+            { key: 's', header: t('bill.status'), render: (x) => <StatusBadge status={x.status} /> },
+            { key: 'r', header: '', align: 'right', render: (x) => ['succeeded', 'partially_refunded', 'refunded'].includes(x.status) ? <Link className="btn btn-ghost btn-sm" to={`/receipts/${x.orderId}`}><ReceiptIcon size={14} />{t('bill.receipt')}</Link> : null },
+          ]} />
+      </Card>
+    </div></div>
+  );
 }
 
 export function CheckoutPage() {
-  const [sp] = useSearchParams(); const slug = sp.get('template'); const topup = sp.get('topup'); const { config } = usePlatform(); const toast = useToast(); const nav = useNavigate();
-  const tpl = useAsync(() => (slug ? api.template(slug) : Promise.resolve(null)), [slug]); const bal = useAsync(() => api.paymentBalance(), []);
-  const [amount, setAmount] = useState('50'); const [promo, setPromo] = useState(''); const [voucher, setVoucher] = useState(''); const [useCredit, setUseCredit] = useState(false); const [method, setMethod] = useState(''); const [busy, setBusy] = useState(false); const [quote, setQuote] = useState<Quote | null>(null); const [err, setErr] = useState<string | null>(null);
-  const currency = tpl.data?.currency ?? config.regional.defaultCurrency; const key = useRef<string | null>(null);
+  const [sp] = useSearchParams();
+  const slug = sp.get('template');
+  const topup = sp.get('topup');
+  const { config } = usePlatform();
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const toast = useToast();
+  const nav = useNavigate();
+  const tpl = useAsync(() => (slug ? api.template(slug) : Promise.resolve(null)), [slug]);
+  const bal = useAsync(() => api.paymentBalance(), []);
+  const [amount, setAmount] = useState('50');
+  const [promo, setPromo] = useState('');
+  const [voucher, setVoucher] = useState('');
+  const [useCredit, setUseCredit] = useState(false);
+  const [method, setMethod] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const currency = tpl.data?.currency ?? config.regional.defaultCurrency;
+  const key = useRef<string | null>(null);
   const lines = slug ? (tpl.data ? [{ type: 'template' as const, templateId: tpl.data.id, quantity: 1 }] : []) : [{ type: 'credit' as const, amountMinor: toMinor(amount, currency), quantity: 1 }];
-  const methods = useAsync(() => api.paymentMethods(currency), [currency]); const lineKey = JSON.stringify(lines);
-  useEffect(() => { const minor = toMinor(amount, currency); if (!lines.length || (!slug && (!Number.isFinite(minor) || minor < 500))) { setQuote(null); return; } const t = setTimeout(() => { api.quote({ lines, currency, promoCode: promo || undefined, voucherCode: voucher || undefined, useCredit }).then((q) => { setQuote(q); setErr(null); }).catch((e) => { setQuote(null); setErr(errMsg(e)); }); }, 300); return () => clearTimeout(t); }, [lineKey, promo, voucher, useCredit, currency]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!method && methods.data?.length) setMethod(methods.data[0]!.id); else if (method && methods.data && !methods.data.some((m) => m.id === method)) setMethod(methods.data[0]?.id ?? ''); }, [methods.data, method]);
-  useEffect(() => { key.current = null; }, [lineKey, promo, voucher, useCredit, method, currency]);
-  if (!slug && !topup) return <div className="container page"><Alert tone="info">Nothing to check out. <Link to="/billing">Go to billing</Link></Alert></div>;
-  if (tpl.loading && slug) return <div className="container page"><PageLoading /></div>; if (tpl.error) return <div className="container page"><ErrorState error={tpl.error} onRetry={tpl.reload} /></div>;
+  const methods = useAsync(() => api.paymentMethods(currency), [currency]);
+  const lineKey = JSON.stringify(lines);
+
+  useEffect(() => {
+    const minor = toMinor(amount, currency);
+    if (!lines.length || (!slug && (!Number.isFinite(minor) || minor < 500))) { setQuote(null); return; }
+    const tm = setTimeout(() => {
+      api.quote({ lines, currency, promoCode: promo || undefined, voucherCode: voucher || undefined, useCredit })
+        .then((q) => { setQuote(q); setErr(null); })
+        .catch((e) => { setQuote(null); setErr(errMsg(e)); });
+    }, 300);
+    return () => clearTimeout(tm);
+  }, [lineKey, currency, promo, voucher, useCredit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!method && methods.data?.length) setMethod(methods.data[0]!.id);
+  }, [methods.data, method]);
+
+  if (!slug && !topup) return <div className="container page"><Alert tone="info" title="Nothing to check out">Pick a template or <Link to="/checkout?topup=1">add account credit</Link>.</Alert></div>;
+  if (slug && tpl.loading) return <div className="container page"><PageLoading /></div>;
+  if (slug && tpl.error) return <div className="container page"><ErrorState error={tpl.error} /></div>;
+  if (slug && tpl.data?.entitled) return <div className="container page"><Alert tone="success" title="You already own this template" action={<Link className="btn btn-primary btn-sm" to={`/templates/${slug}/start`}>Create project</Link>}>Go ahead and start a project with it.</Alert></div>;
+
+  const creditMinor = bal.data?.find((b) => b.currency === currency)?.balanceMinor ?? 0;
+  const free = quote && quote.totalMinor === 0;
+  const selectedMethodObj = methods.data?.find((m) => m.id === method);
+  const cardVariant = method === 'mobile_money' ? 'emerald' : method === 'bank_transfer' ? 'obsidian' : 'obsidian';
+  const cardLabel = selectedMethodObj ? selectedMethodObj.label.toUpperCase() : 'CARD';
+
   const pay = async () => {
-    setBusy(true); setErr(null); key.current ??= crypto.randomUUID();
-    try { const r = await api.checkout({ lines, currency, method: method || 'card', promoCode: promo || undefined, voucherCode: voucher || undefined, useCredit }, key.current); key.current = null;
-      if (r.status === 'paid') { toast.success('Payment complete'); nav(slug ? `/templates/${slug}/start` : `/billing?order=${r.orderId}`); } else if (r.status === 'failed') setErr('This payment attempt failed. Change your order or try again.'); else if (r.redirectUrl) window.location.assign(r.redirectUrl); else nav(`/billing?order=${r.orderId}`); }
-    catch (e) {
-      // Keep the idempotency key on network/5xx errors so retrying never creates a duplicate order.
-      if (e instanceof ApiError && e.status >= 400 && e.status < 500) key.current = null;
+    if (!key.current) key.current = crypto.randomUUID();
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.checkout({ lines, currency, method: method || 'card', promoCode: promo || undefined, voucherCode: voucher || undefined, useCredit }, key.current);
+      if (r.redirectUrl) {
+        try {
+          const u = new URL(r.redirectUrl, location.origin);
+          if (u.origin === location.origin) { nav(u.pathname + u.search); return; }
+          const safeRemote = u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'));
+          if (!safeRemote) throw new Error('Blocked unsafe redirect URL');
+          location.assign(u.toString());
+        } catch {
+          key.current = null;
+          setErr('Could not open the payment provider page safely.');
+        }
+        return;
+      }
+      if (r.status === 'failed') {
+        key.current = null;
+        setErr(r.transaction?.failureReason ?? 'Your payment was declined.');
+        return;
+      }
+      if (r.status === 'pending') {
+        toast.info('Payment pending', 'Follow the confirmation updates on your billing page.');
+      }
+      nav(`/billing?order=${r.orderId}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status < 500) key.current = null;
       setErr(errMsg(e));
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
-  const free = quote?.totalMinor === 0; const creditMinor = (bal.data ?? []).filter((b) => b.currency === currency).reduce((s, b) => s + b.balanceMinor, 0);
-  return <div className="container page"><div style={{ maxWidth: 900, margin: '0 auto' }} className="stack-lg"><PageHeader title={slug ? 'Checkout' : 'Add account credit'} description={slug ? `One-off purchase of ${tpl.data?.name}.` : 'Credit never expires and can be used on any purchase.'} />
-    <div className="checkout-grid">
-      <div className="stack">
-        {!slug && <Card pad><TextField label={`Amount (${currency})`} type="number" min="5" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} help="Minimum 5.00" /></Card>}
-        <Card><CardHeader title="Discounts & credit" /><div className="card-body stack">
-          <TextField label="Promo code" value={promo} onChange={(e) => setPromo(e.target.value.trim())} placeholder="Enter code" error={quote?.promoError} />{quote?.promoCode && <Badge tone="success"><Tag size={11} style={{ marginRight: 4 }} />{quote.promoCode} applied</Badge>}
-          <TextField label="Gift voucher code" value={voucher} onChange={(e) => setVoucher(e.target.value.trim())} placeholder="Optional" error={quote?.voucherError} />
-          {creditMinor > 0 && <Checkbox checked={useCredit} onChange={setUseCredit}><span className="row-sm"><Wallet size={14} />Use my store credit ({formatMoney(creditMinor, currency)})</span></Checkbox>}</div></Card>
-        {!free && <Card><CardHeader title="Payment method" /><div className="card-body stack-sm">{methods.loading ? <Spinner /> : methods.data?.length ? methods.data.map((m) => <label key={m.id} className="method"><input type="radio" name="method" checked={method === m.id} onChange={() => setMethod(m.id)} /><div><div className="strong">{m.label}</div><div className="small muted">{m.description}</div></div></label>) : <Alert tone="warning">No payment methods are available for {currency} right now.</Alert>}</div></Card>}
+
+  return (
+    <div className="pay-stage">
+      <div className="container">
+        <div className="pay-steps" aria-label="Checkout progress">
+          <span className="done">{slug ? t('bill.stepTemplate') : t('bill.stepCredit')}</span>
+          <span className="done">{t('bill.stepSummary')}</span>
+          <span className="active">{t('bill.stepPayment')}</span>
+        </div>
+
+        <div className="pay-v6-grid">
+          <div>
+            <PaymentCardVisual
+              holder={user?.name ?? 'Customer'}
+              number=""
+              expiry={slug ? 'ONE-OFF' : 'TOP-UP'}
+              subtitle={cardLabel.slice(0, 12)}
+              variant={cardVariant}
+            />
+
+            {tpl.data && (
+              <div className="pay-tpl-mini">
+                <div className="pay-tpl-mini-thumb">
+                  <TemplateThumb style={tpl.data.thumbnailStyle} accent={tpl.data.accent} src={api.assetUrl(tpl.data.thumbnailAssetId)} alt="" />
+                </div>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="strong small truncate">{tpl.data.name}</div>
+                  <div className="small muted">{tpl.data.category}{tpl.data.versionInfo ? ` · v${tpl.data.versionInfo.version}` : ''}</div>
+                </div>
+              </div>
+            )}
+
+            <div className="pay-summary">
+              {quote ? (
+                <>
+                  {quote.lines.map((l, i) => (
+                    <div className="pay-sum-line" key={i}>
+                      <span>{l.label}</span>
+                      <span>{formatMoney(l.amountMinor * l.quantity, currency)}</span>
+                    </div>
+                  ))}
+                  {quote.discountMinor > 0 && <div className="pay-sum-line" style={{ color: 'var(--success)' }}><span>{t('bill.discount')}</span><span>−{formatMoney(quote.discountMinor, currency)}</span></div>}
+                  {quote.feeMinor > 0 && <div className="pay-sum-line"><span>{t('bill.fee')}</span><span>{formatMoney(quote.feeMinor, currency)}</span></div>}
+                  {quote.taxMinor > 0 && <div className="pay-sum-line"><span>{t('bill.tax')}</span><span>{formatMoney(quote.taxMinor, currency)}</span></div>}
+                  {quote.voucherMinor > 0 && <div className="pay-sum-line" style={{ color: 'var(--success)' }}><span>{t('bill.voucherCredit')}</span><span>−{formatMoney(quote.voucherMinor, currency)}</span></div>}
+                  <div className="pay-sum-total">
+                    <span>{t('bill.total')}</span>
+                    <strong>{formatMoney(quote.totalMinor, currency)}</strong>
+                  </div>
+                </>
+              ) : (
+                <p className="small muted" style={{ marginTop: 8 }}>{t('bill.enterAmount')}</p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <h1 className="pay-form-title">{free ? t('bill.completeOrder') : slug ? `${t('bill.payBy')} ${selectedMethodObj?.label.toLowerCase() ?? 'card'}` : t('bill.addCreditTitle')}</h1>
+
+            {!free && !methods.loading && (methods.data?.length ?? 0) > 0 && (
+              <div className="pay-method-pills" role="radiogroup" aria-label={t('bill.method')}>
+                {methods.data!.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={method === m.id}
+                    className={`pay-method-pill${method === m.id ? ' active' : ''}`}
+                    onClick={() => setMethod(m.id)}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!free && methods.loading && <div style={{ marginBottom: 14 }}><Spinner /></div>}
+            {!free && !methods.loading && !(methods.data?.length) && (
+              <div style={{ marginBottom: 14 }}><Alert tone="warning">{t('bill.noMethods')}</Alert></div>
+            )}
+
+            {!slug && (
+              <div className="topup-pills" role="group" aria-label="Preset amounts">
+                {TOPUP_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={amount === preset}
+                    className={`pay-method-pill${amount === preset ? ' active' : ''}`}
+                    onClick={() => setAmount(preset)}
+                  >
+                    {formatMoney(toMinor(preset, currency), currency)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {err && <div style={{ marginBottom: 14 }}><Alert tone="danger">{err}</Alert></div>}
+
+            <div className="pay-sheet">
+              {!slug && (
+                <div className="pay-field-row">
+                  <label htmlFor="pay-amount">{t('bill.amount')} ({currency})</label>
+                  <input id="pay-amount" type="number" min="5" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="50" />
+                </div>
+              )}
+              <div className="pay-field-row">
+                <label htmlFor="pay-promo">{t('bill.promoCode')}</label>
+                <input id="pay-promo" value={promo} onChange={(e) => setPromo(e.target.value.trim())} placeholder={t('bill.promoPlaceholder')} />
+                {quote?.promoCode && <Badge tone="success"><Tag size={11} style={{ marginRight: 3 }} />{quote.promoCode}</Badge>}
+              </div>
+              {quote?.promoError && <div className="pay-field-err">{quote.promoError}</div>}
+              <div className="pay-field-row">
+                <label htmlFor="pay-voucher">{t('bill.voucher')}</label>
+                <input id="pay-voucher" value={voucher} onChange={(e) => setVoucher(e.target.value.trim())} placeholder={t('bill.voucherPlaceholder')} />
+              </div>
+              {quote?.voucherError && <div className="pay-field-err">{quote.voucherError}</div>}
+              {creditMinor > 0 && (
+                <div className="pay-field-row">
+                  <Checkbox checked={useCredit} onChange={setUseCredit}>
+                    <span className="row-sm small"><Wallet size={14} />{t('bill.useCredit')} ({formatMoney(creditMinor, currency)})</span>
+                  </Checkbox>
+                </div>
+              )}
+            </div>
+
+            {selectedMethodObj?.description && !free && (
+              <p className="small muted" style={{ marginTop: 10 }}>{selectedMethodObj.description}</p>
+            )}
+
+            <button
+              type="button"
+              className="pay-submit-btn"
+              disabled={busy || !quote || (!free && !method)}
+              onClick={pay}
+            >
+              {busy ? <Spinner /> : free ? t('bill.completeOrder') : quote ? `${t('bill.pay')} ${formatMoney(quote.totalMinor, currency)}` : t('bill.pay')}
+            </button>
+
+            {config.paymentsSandbox && (
+              <p className="small muted row-sm" style={{ marginTop: 12, justifyContent: 'center' }}>
+                <FlaskConical size={13} />{t('bill.testMode')}
+              </p>
+            )}
+          </div>
+        </div>
       </div>
-      <Card className="card-pad" ><div className="stack"><h3>Order summary</h3>{err && <Alert tone="danger">{err}</Alert>}
-        {quote ? <><div className="stack-sm">{quote.lines.map((l, i) => <div className="sum-row" key={i}><span>{l.label}</span><span>{formatMoney(l.amountMinor * l.quantity, currency)}</span></div>)}
-          {quote.discountMinor > 0 && <div className="sum-row" style={{ color: 'var(--success)' }}><span>Discount</span><span>−{formatMoney(quote.discountMinor, currency)}</span></div>}{quote.feeMinor > 0 && <div className="sum-row muted"><span>Processing fee</span><span>{formatMoney(quote.feeMinor, currency)}</span></div>}{quote.taxMinor > 0 && <div className="sum-row muted"><span>Tax</span><span>{formatMoney(quote.taxMinor, currency)}</span></div>}{quote.voucherMinor > 0 && <div className="sum-row" style={{ color: 'var(--success)' }}><span>Voucher / credit</span><span>−{formatMoney(quote.voucherMinor, currency)}</span></div>}</div>
-          <div className="sum-row total"><span>Total due</span><span>{formatMoney(quote.totalMinor, currency)}</span></div></> : <p className="muted small">Enter an amount to see your total.</p>}
-        <Button variant="primary" size="lg" block loading={busy} disabled={!quote || (!free && !method)} onClick={pay}>{free ? 'Complete order' : quote ? `Pay ${formatMoney(quote.totalMinor, currency)}` : 'Pay'}</Button>
-        {config.paymentsSandbox && <p className="small muted row-sm"><FlaskConical size={13} />Test mode — no real money moves.</p>}</div></Card>
-    </div></div></div>;
+    </div>
+  );
 }
 
+const TEST_CARDS = {
+  visa: { label: 'Visa', holder: 'Alex Morgan', number: '4242 4242 4242 4242', exp: '12 / 29', cvc: '424', outcome: 'success' as const },
+  mastercard: { label: 'Mastercard', holder: 'Alex Morgan', number: '5555 5555 5555 4444', exp: '08 / 28', cvc: '888', outcome: 'success' as const },
+  amex: { label: 'Amex', holder: 'Alex Morgan', number: '3782 822463 10005', exp: '05 / 29', cvc: '1005', outcome: 'success' as const },
+  declined: { label: 'Declined', holder: 'Alex Morgan', number: '4000 0000 0000 0002', exp: '01 / 28', cvc: '000', outcome: 'failure' as const },
+};
+
 export function SandboxPayPage() {
-  const { ref = '' } = useParams(); const [sp] = useSearchParams(); const nav = useNavigate(); const { data, error, loading } = useAsync(() => api.sandboxSession(ref), [ref]); const [busy, setBusy] = useState<'success' | 'failure' | null>(null); const [err, setErr] = useState<string | null>(null);
-  const back = (() => { try { const u = new URL(sp.get('return') ?? '', location.origin); return u.origin === location.origin ? u.pathname + u.search : '/billing'; } catch { return '/billing'; } })();
-  const done = async (outcome: 'success' | 'failure') => { setBusy(outcome); setErr(null); try { await api.sandboxComplete(ref, outcome); nav(back, { replace: true }); } catch (e) { setErr(errMsg(e)); setBusy(null); } };
+  const { ref = '' } = useParams();
+  const [sp] = useSearchParams();
+  const nav = useNavigate();
+  const { user } = useAuth();
+  const { t } = useI18n();
+  const { data, error, loading } = useAsync(() => api.sandboxSession(ref), [ref]);
+  const [busy, setBusy] = useState<'success' | 'failure' | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [holder, setHolder] = useState(user?.name ?? 'Alex Morgan');
+  const [cardNum, setCardNum] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [cvc, setCvc] = useState('');
+  const [cvcFocused, setCvcFocused] = useState(false);
+  const [preset, setPreset] = useState<keyof typeof TEST_CARDS | null>(null);
+
   if (loading) return <div className="container page"><PageLoading /></div>;
-  return <div className="container page"><div className="pay-box"><Card pad><div className="stack">
-    <div className="row-sm"><FlaskConical size={18} color="var(--warning)" /><strong>Test payment page</strong></div><Alert tone="warning">This simulates a payment provider. No card is charged.</Alert>{(error || err) && <Alert tone="danger">{err ?? error?.message}</Alert>}
-    {data && <><div className="sum-row total" style={{ border: 0, paddingTop: 0 }}><span>Amount</span><span>{formatMoney(data.amountMinor, data.currency)}</span></div><p className="small muted">Method: {titleCase(data.method)}</p>
-      {data.status !== 'pending' ? <Alert tone="info">This payment is already {data.status}. <Link to="/billing">Back to billing</Link></Alert> : <div className="stack-sm"><Button variant="primary" size="lg" block loading={busy === 'success'} disabled={!!busy} onClick={() => done('success')}><CheckCircle2 size={16} />Simulate successful payment</Button><Button size="lg" block loading={busy === 'failure'} disabled={!!busy} onClick={() => done('failure')}><XCircle size={16} />Simulate declined payment</Button></div>}</>}</div></Card></div></div>;
+  if (error || !data) return <div className="container page"><ErrorState error={error ?? new Error('Session not found')} /></div>;
+
+  const done = async (outcome: 'success' | 'failure') => {
+    setBusy(outcome);
+    setErr(null);
+    try {
+      const r = await api.sandboxComplete(ref, outcome);
+      nav(`/billing?order=${r.orderId || sp.get('order') || ''}`);
+    } catch (e) {
+      setErr(errMsg(e));
+      setBusy(null);
+    }
+  };
+
+  const applyPreset = (k: keyof typeof TEST_CARDS) => {
+    const p = TEST_CARDS[k];
+    setPreset(k);
+    setHolder(p.holder);
+    setCardNum(p.number);
+    setExpiry(p.exp);
+    setCvc(p.cvc);
+  };
+
+  const isDeclinedPreset = preset === 'declined';
+
+  return (
+    <div className="pay-stage">
+      <div className="container">
+        <div className="pay-steps" aria-label="Checkout progress">
+          <span className="done">{t('bill.stepOrder')}</span>
+          <span className="done">{t('bill.stepSummary')}</span>
+          <span className="active">{t('bill.stepPayment')}</span>
+        </div>
+
+        <div className="pay-v6-grid">
+          <div>
+            <PaymentCardVisual
+              holder={holder || 'Cardholder'}
+              number={cardNum}
+              expiry={expiry.replace(/\s+/g, '') || '00/00'}
+              cvc={cvc}
+              flipped={cvcFocused}
+              variant={isDeclinedPreset ? 'crimson' : data.method === 'mobile_money' ? 'emerald' : 'obsidian'}
+            />
+            <div className="pay-summary">
+              <div className="pay-sum-line"><span>{t('bill.method')}</span><span>{titleCase(data.method)}</span></div>
+              <div className="pay-sum-line"><span>Mode</span><span>Sandbox simulation</span></div>
+              <div className="pay-sum-total">
+                <span>{t('bill.total')}</span>
+                <strong>{formatMoney(data.amountMinor, data.currency)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h1 className="pay-form-title">{t('bill.payBy')} {titleCase(data.method).toLowerCase()}</h1>
+            {err && <div style={{ marginBottom: 14 }}><Alert tone="danger">{err}</Alert></div>}
+
+            {data.status !== 'pending' ? (
+              <Alert tone="info" title={`This payment is already ${data.status}`} action={<Link className="btn btn-secondary btn-sm" to="/billing">{t('bill.title')}</Link>} />
+            ) : (
+              <>
+                <div className="pay-sheet">
+                  <div className="pay-field-row">
+                    <label htmlFor="sb-name">{t('bill.cardName')}</label>
+                    <input id="sb-name" value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Alex Morgan" autoComplete="off" />
+                  </div>
+                  <div className="pay-field-row">
+                    <label htmlFor="sb-num">{t('bill.cardNumber')}</label>
+                    <input id="sb-num" inputMode="numeric" value={cardNum} onChange={(e) => setCardNum(formatCardInput(e.target.value))} placeholder="0000 0000 0000 0000" autoComplete="off" />
+                  </div>
+                  <div className="pay-field-split">
+                    <div>
+                      <label htmlFor="sb-exp">{t('bill.expires')}</label>
+                      <input id="sb-exp" value={expiry} maxLength={7} onChange={(e) => {
+                        const d = e.target.value.replace(/\D/g, '').slice(0, 4);
+                        setExpiry(d.length > 2 ? `${d.slice(0, 2)} / ${d.slice(2)}` : d);
+                      }} placeholder="MM / YY" autoComplete="off" />
+                    </div>
+                    <div>
+                      <label htmlFor="sb-cvc">{t('bill.cvc')}</label>
+                      <input
+                        id="sb-cvc"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={cvc}
+                        onFocus={() => setCvcFocused(true)}
+                        onBlur={() => setCvcFocused(false)}
+                        onChange={(e) => setCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        placeholder="000"
+                        autoComplete="off"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <p className="small muted row-sm" style={{ marginTop: 10 }}>
+                  <FlaskConical size={13} />{t('bill.simNote')}
+                </p>
+
+                <button type="button" className="pay-submit-btn" disabled={!!busy} onClick={() => done('success')}>
+                  {busy === 'success' ? <Spinner /> : <><CheckCircle2 size={16} />{t('bill.simSuccess')}</>}
+                </button>
+                <button type="button" className="pay-alt-btn" disabled={!!busy} onClick={() => done('failure')}>
+                  {busy === 'failure' ? <Spinner /> : <><XCircle size={15} />{t('bill.simDeclined')}</>}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="pay-try-row">
+          <span>{t('bill.tryWith')}</span>
+          {(Object.keys(TEST_CARDS) as Array<keyof typeof TEST_CARDS>).map((k) => (
+            <button key={k} type="button" aria-pressed={preset === k} onClick={() => applyPreset(k)}>{TEST_CARDS[k].label}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function ReceiptPage() {
-  const { orderId = '' } = useParams(); const { data: r, error, loading } = useAsync(() => api.receipt(orderId), [orderId]);
-  if (loading) return <div className="container page"><PageLoading /></div>; if (error) return <div className="container page"><ErrorState error={error} /></div>; if (!r) return null;
-  const row = (l: string, v: number, sign = '') => v ? <div className="sum-row"><span>{l}</span><span>{sign}{formatMoney(v, r.currency)}</span></div> : null;
-  return <div className="container page"><div className="no-print row-between" style={{ maxWidth: 720, margin: '0 auto 16px' }}><Link to="/billing" className="small">← Billing</Link><Button onClick={() => window.print()}><Printer size={14} />Print / save as PDF</Button></div>
-    <div className="receipt stack-lg"><div className="row-between"><div><h2>Receipt</h2><div className="muted small">{r.number}</div></div><div className="right small"><div className="strong">{COMPANY_INFO.legalName}</div><div className="muted">Reg. {COMPANY_INFO.registrationNumber}</div><div className="muted">{COMPANY_INFO.addressLines[0]}, Pretoria, 0181</div><div className="muted">{COMPANY_INFO.email} · {COMPANY_INFO.phone}</div></div></div>
-      <div className="grid grid-2 small"><div><div className="muted">Billed to</div><div className="strong">{r.customer.name}</div><div>{r.customer.email}</div></div><div><div className="muted">Issued</div><div className="strong">{formatDate(r.issuedAt, true)}</div><div className="muted">Paid by {r.method ? titleCase(r.method) : 'balance'}</div></div></div>
-      <div className="stack-sm">{r.lines.map((l, i) => <div className="sum-row" key={i}><span>{l.label}</span><span>{formatMoney(l.amountMinor * l.quantity, r.currency)}</span></div>)}<hr className="divider" />{row('Subtotal', r.subtotalMinor)}{row('Discount', r.discountMinor, '−')}{row('Processing fee', r.feeMinor)}{row('Tax', r.taxMinor)}{row('Voucher / credit', r.voucherMinor, '−')}<div className="sum-row total"><span>Total paid</span><span>{formatMoney(r.totalMinor, r.currency)}</span></div></div></div></div>;
+  const { orderId = '' } = useParams();
+  const { t } = useI18n();
+  const { data: r, error, loading } = useAsync(() => api.receipt(orderId), [orderId]);
+  if (loading) return <div className="container page"><PageLoading /></div>;
+  if (error) return <div className="container page"><ErrorState error={error} /></div>;
+  if (!r) return null;
+  const row = (l: string, v: number, sign = '') => (v ? <div className="sum-row"><span>{l}</span><span>{sign}{formatMoney(v, r.currency)}</span></div> : null);
+  return (
+    <div className="container page">
+      <div className="no-print row-between" style={{ maxWidth: 720, margin: '0 auto 16px' }}><Link to="/billing" className="small">← {t('bill.title')}</Link><Button onClick={() => window.print()}><Printer size={14} />{t('bill.print')}</Button></div>
+      <div className="receipt stack-lg">
+        <div className="row-between"><div><h2>{t('bill.receipt')}</h2><div className="muted small">{r.number}</div></div><div className="right small"><div className="strong">{COMPANY_INFO.legalName}</div><div className="muted">Reg. {COMPANY_INFO.registrationNumber}</div><div className="muted">{COMPANY_INFO.addressLines[0]}, Pretoria, 0181</div><div className="muted">{COMPANY_INFO.email} · {COMPANY_INFO.phone}</div></div></div>
+        <div className="grid grid-2 small"><div><div className="muted">{t('bill.billedTo')}</div><div className="strong">{r.customer.name}</div><div>{r.customer.email}</div></div><div><div className="muted">{t('bill.issued')}</div><div className="strong">{formatDate(r.issuedAt, true)}</div><div className="muted">{r.method ? titleCase(r.method) : 'balance'}</div></div></div>
+        <div className="stack-sm">{r.lines.map((l, i) => <div className="sum-row" key={i}><span>{l.label}</span><span>{formatMoney(l.amountMinor * l.quantity, r.currency)}</span></div>)}<hr className="divider" />{row(t('bill.subtotal'), r.subtotalMinor)}{row(t('bill.discount'), r.discountMinor, '−')}{row(t('bill.fee'), r.feeMinor)}{row(t('bill.tax'), r.taxMinor)}{row(t('bill.voucherCredit'), r.voucherMinor, '−')}<div className="sum-row total"><span>{t('bill.totalPaid')}</span><span>{formatMoney(r.totalMinor, r.currency)}</span></div></div>
+      </div>
+    </div>
+  );
 }

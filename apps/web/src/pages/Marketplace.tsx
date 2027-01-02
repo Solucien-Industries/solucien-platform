@@ -5,7 +5,7 @@ import { formatMoney, titleCase } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
 import type { TemplateCard } from '@solucien/types';
 import { COMPANY_INFO } from '@solucien/config';
-import { Badge, Button, EmptyState, ErrorState, Pagination, SearchInput, Skeleton, TemplateThumb, useAsync, useDebounced, useI18n, useToast } from '@solucien/ui';
+import { Badge, Button, EmptyState, ErrorState, Pagination, SearchInput, SelectField, Skeleton, TemplateThumb, useAsync, useDebounced, useI18n, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
 import { usePlatform } from '../platform';
 import { AnnouncementBar } from '../components/AnnouncementBar';
@@ -111,7 +111,7 @@ export function Home() {
     <section className="hero"><div className="container">
       <div className="hero-grid">
         <div>
-          <div className="hero-eyebrow">{config.sourceOrg} · Software Catalogue</div>
+          <div className="hero-eyebrow">{config.sourceOrg} · {t('home.eyebrow')}</div>
           <h1>{config.brand.tagline.replace(/\.$/, '') === 'Production-ready foundations for software teams' ? t('hero.title') : config.brand.tagline}</h1>
           <p className="lead">{t('hero.lead')}</p>
           <form className="hero-search" onSubmit={go} role="search"><div className="input-group"><Search size={17} /><input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('hero.searchPlaceholder')} aria-label="Search templates" /></div><Button type="submit" variant="primary">{t('hero.search')}</Button></form>
@@ -193,10 +193,10 @@ export function Catalogue() {
   const list = useAsync(() => api.catalogue(params), [JSON.stringify(params)]); const facets = useAsync(() => api.facets(), []);
   const active = ['category', 'productType', 'platform', 'technology', 'access', 'sourceOrg'].filter((k) => get(k));
   const Group = ({ title, k, items, fmt = (s: string) => s }: { title: string; k: string; items?: Array<{ value: string; count: number }>; fmt?: (s: string) => string }) => items?.length ? <div><h4>{title}</h4>{items.map((i) => <button key={i.value} className="filter-opt" aria-pressed={get(k) === i.value} onClick={() => set(k, get(k) === i.value ? '' : i.value)}><span>{fmt(i.value)}</span><span>{i.count}</span></button>)}</div> : null;
-  const heading = useMemo(() => get('sourceOrg') ? `${get('sourceOrg')} ${t('section.orgRepos')}` : get('category') || (dq ? `Results for “${dq}”` : t('catalogue.all')), [sp, dq, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heading = useMemo(() => get('sourceOrg') ? `${get('sourceOrg')} ${t('section.orgRepos')}` : get('category') || (dq ? `${t('cat.resultsFor')} “${dq}”` : t('catalogue.all')), [sp, dq, t]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="container page"><div className="stack-lg">
     <div className="page-header"><div><h1>{heading}</h1>{list.data && <p className="tabular">{list.data.meta.total} template{list.data.meta.total === 1 ? '' : 's'}</p>}</div>
-      <div className="row"><div style={{ width: 280, maxWidth: '100%' }}><SearchInput value={q} onChange={setQ} placeholder={t('hero.search')} /></div><select className="select" style={{ width: 156 }} aria-label="Sort" value={get('sort') || 'relevance'} onChange={(e) => set('sort', e.target.value)}><option value="relevance">{t('catalogue.sortRelevance')}</option><option value="newest">{t('catalogue.sortNewest')}</option><option value="name">{t('catalogue.sortName')}</option></select></div></div>
+      <div className="row"><div style={{ width: 280, maxWidth: '100%' }}><SearchInput value={q} onChange={setQ} placeholder={t('hero.search')} /></div><div style={{ width: 164 }}><SelectField aria-label="Sort" value={get('sort') || 'relevance'} onChange={(e) => set('sort', e.target.value)}><option value="relevance">{t('catalogue.sortRelevance')}</option><option value="newest">{t('catalogue.sortNewest')}</option><option value="name">{t('catalogue.sortName')}</option></SelectField></div></div></div>
     <div className="catalogue"><aside className="filters" aria-label={t('catalogue.filters')}><div className="row-between"><strong className="row-sm small"><SlidersHorizontal size={14} />{t('catalogue.filters')}</strong>{active.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSp(q ? { q } : {})}>{t('catalogue.clear')}</button>}</div>
       <div><h4>{t('catalogue.source')}</h4><button className="filter-opt" aria-pressed={get('sourceOrg') === config.sourceOrg} onClick={() => set('sourceOrg', get('sourceOrg') === config.sourceOrg ? '' : config.sourceOrg)}><span>{config.sourceOrg}</span><GitBranch size={12} /></button></div>
       <Group title={t('catalogue.category')} k="category" items={facets.data?.categories} /><Group title={t('catalogue.type')} k="productType" items={facets.data?.productTypes} fmt={titleCase} /><Group title={t('catalogue.platform')} k="platform" items={facets.data?.platforms} /><Group title={t('catalogue.technology')} k="technology" items={facets.data?.technologies.slice(0, 8)} /><Group title={t('catalogue.pricing')} k="access" items={facets.data?.access} fmt={(s) => ({ free: t('common.free'), paid: t('catalogue.paid'), contact: t('common.contactSales') }[s] ?? s)} /></aside>

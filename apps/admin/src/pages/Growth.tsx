@@ -184,12 +184,12 @@ export function SupportAdminPage() {
               <div className="row-sm"><StatusBadge status={openTicket.status} /><Badge plain>{openTicket.category}</Badge><Badge plain>{openTicket.priority}</Badge></div>
               {can('support.manage') && (
                 <div className="row-sm">
-                  <select className="select" style={{ height: 30, fontSize: 12.5, width: 120 }} aria-label="Status" value={openTicket.status} onChange={async (e) => {
+                  <div style={{ width: 128 }}><SelectField aria-label="Status" value={openTicket.status} onChange={async (e) => {
                     try { await api.updateAdminTicket(openTicket.id, { status: e.target.value }); setOpenTicket(await api.ticket(openTicket.id)); tickets.reload(); } catch (err) { toast.error('Failed', errMsg(err)); }
-                  }}><option value="open">Open</option><option value="pending">Pending</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select>
-                  <select className="select" style={{ height: 30, fontSize: 12.5, width: 110 }} aria-label="Priority" value={openTicket.priority} onChange={async (e) => {
+                  }}><option value="open">Open</option><option value="pending">Pending</option><option value="resolved">Resolved</option><option value="closed">Closed</option></SelectField></div>
+                  <div style={{ width: 118 }}><SelectField aria-label="Priority" value={openTicket.priority} onChange={async (e) => {
                     try { await api.updateAdminTicket(openTicket.id, { priority: e.target.value }); setOpenTicket(await api.ticket(openTicket.id)); tickets.reload(); } catch (err) { toast.error('Failed', errMsg(err)); }
-                  }}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select>
+                  }}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></SelectField></div>
                 </div>
               )}
             </div>

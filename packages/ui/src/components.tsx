@@ -1,5 +1,5 @@
-import { forwardRef, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Info, Search, X, XCircle } from 'lucide-react';
+import { Children, forwardRef, Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type ReactElement, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Info, Search, X, XCircle } from 'lucide-react';
 import { initials, titleCase } from '@solucien/utils';
 import { useOutsideClick } from './hooks';
 import solucienWordmarkLight from './assets/solucien-wordmark-light.png';
@@ -26,9 +26,119 @@ export function TextAreaField({ label, help, error, required, id, className, ...
   const gen = useId(); const fid = id ?? gen;
   return <Field label={label} help={help} error={error} required={required} htmlFor={fid}><textarea id={fid} className={cx('textarea', className)} aria-invalid={!!error} {...rest} /></Field>;
 }
-export function SelectField({ label, help, error, required, id, className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & FieldProps) {
-  const gen = useId(); const fid = id ?? gen;
-  return <Field label={label} help={help} error={error} required={required} htmlFor={fid}><select id={fid} className={cx('select', className)} aria-invalid={!!error} {...rest}>{children}</select></Field>;
+interface ParsedOption { value: string; label: string; disabled?: boolean }
+function textFromNode(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textFromNode).join('');
+  if (isValidElement(node)) return textFromNode((node.props as { children?: ReactNode }).children);
+  return '';
+}
+function collectOptions(children: ReactNode, out: ParsedOption[] = []): ParsedOption[] {
+  Children.forEach(children, (child) => {
+    if (!isValidElement(child)) return;
+    if (child.type === Fragment) {
+      collectOptions((child.props as { children?: ReactNode }).children, out);
+      return;
+    }
+    if (child.type === 'option') {
+      const el = child as ReactElement<{ value?: string | number; disabled?: boolean; children?: ReactNode }>;
+      const label = textFromNode(el.props.children).trim();
+      const val = el.props.value !== undefined ? String(el.props.value) : label;
+      out.push({ value: val, label, disabled: el.props.disabled });
+    }
+  });
+  return out;
+}
+
+export function SelectField({ label, help, error, required, id, className, children, value, defaultValue, disabled, onChange, 'aria-label': ariaLabel, style }: SelectHTMLAttributes<HTMLSelectElement> & FieldProps) {
+  const gen = useId();
+  const fid = id ?? gen;
+  const options = useMemo(() => collectOptions(children), [children]);
+  const [innerVal, setInnerVal] = useState<string>(() => (defaultValue !== undefined ? String(defaultValue) : options[0]?.value ?? ''));
+  const current = value !== undefined ? String(value) : innerVal;
+  const selected = options.find((o) => o.value === current) ?? options[0];
+  const [open, setOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  useOutsideClick(wrapRef, () => setOpen(false), open);
+
+  useEffect(() => {
+    if (!open) return;
+    const idx = Math.max(0, options.findIndex((o) => o.value === current));
+    setActiveIdx(idx);
+  }, [open, current, options]);
+
+  const choose = (opt: ParsedOption) => {
+    if (opt.disabled) return;
+    if (value === undefined) setInnerVal(opt.value);
+    onChange?.({ target: { value: opt.value }, currentTarget: { value: opt.value } } as ChangeEvent<HTMLSelectElement>);
+    setOpen(false);
+    btnRef.current?.focus();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (disabled) return;
+    if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      setOpen(true);
+      return;
+    }
+    if (!open) return;
+    if (e.key === 'Escape') { e.preventDefault(); setOpen(false); btnRef.current?.focus(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setActiveIdx((i) => (options.length ? (i + 1) % options.length : 0)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIdx((i) => (options.length ? (i - 1 + options.length) % options.length : 0)); }
+    else if ((e.key === 'Enter' || e.key === ' ') && options[activeIdx]) { e.preventDefault(); choose(options[activeIdx]); }
+  };
+
+  return (
+    <Field label={label} help={help} error={error} required={required} htmlFor={fid}>
+      <div ref={wrapRef} className={cx('select-switch', open && 'open')} style={style}>
+        <button
+          ref={btnRef}
+          id={fid}
+          type="button"
+          role="combobox"
+          aria-controls={`${fid}-listbox`}
+          aria-label={ariaLabel}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-invalid={!!error}
+          disabled={disabled}
+          className={cx('select-trigger', className)}
+          onClick={() => !disabled && setOpen((v) => !v)}
+          onKeyDown={onKeyDown}
+        >
+          <span className={cx('truncate', !selected?.label && 'muted')}>{selected?.label || 'Select…'}</span>
+          <ChevronDown size={15} className="select-chevron" aria-hidden />
+        </button>
+        {open && (
+          <div id={`${fid}-listbox`} className="select-menu" role="listbox" aria-label={label ?? ariaLabel ?? 'Options'}>
+            {options.map((opt, idx) => {
+              const isSel = opt.value === current;
+              const isActive = idx === activeIdx;
+              return (
+                <button
+                  key={`${opt.value}-${idx}`}
+                  type="button"
+                  role="option"
+                  aria-selected={isSel}
+                  disabled={opt.disabled}
+                  className={cx('select-opt', isSel && 'selected', isActive && 'active')}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => choose(opt)}
+                >
+                  <span className="select-opt-label truncate">{opt.label}</span>
+                  {isSel && <Check size={14} className="select-opt-check" aria-hidden />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Field>
+  );
 }
 export function SearchInput({ value, onChange, placeholder = 'Search…', ...rest }: { value: string; onChange: (v: string) => void; placeholder?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'>) {
   return <div className="input-group"><Search size={16} /><input className="input" type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} {...rest} /></div>;

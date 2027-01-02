@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Plus, Trash2, Users } from 'lucide-react';
 import { formatDate, formatMoney } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
-import type { TeamDto } from '@solucien/types';
+import type { SubscriptionPlanDto, TeamDto } from '@solucien/types';
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Modal, PageHeader, PageLoading, SelectField, StatusBadge, TextField, useAsync, useI18n, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
 
@@ -18,16 +18,27 @@ export function PlansAndTeamsPage() {
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<'admin' | 'member'>('member');
   const [busy, setBusy] = useState<string | null>(null);
+  const [pendingPlan, setPendingPlan] = useState<SubscriptionPlanDto | null>(null);
+  const [targetTeamId, setTargetTeamId] = useState('');
+  const [seatCount, setSeatCount] = useState(1);
 
   if (plans.loading && !plans.data) return <div className="container page"><PageLoading /></div>;
   if (plans.error) return <div className="container page"><ErrorState error={plans.error} onRetry={plans.reload} /></div>;
 
-  const subscribe = async (planId: string, seats: number) => {
+  const openSubscribe = (plan: SubscriptionPlanDto) => {
     if (!user) { toast.info('Sign in first', 'Create or sign in to an account to subscribe.'); return; }
-    setBusy(planId);
+    setPendingPlan(plan);
+    setSeatCount(plan.includedSeats);
+    setTargetTeamId('');
+  };
+
+  const confirmSubscribe = async () => {
+    if (!pendingPlan) return;
+    setBusy(pendingPlan.id);
     try {
-      await api.subscribe({ planId, seatCount: seats, teamId: selectedTeam?.id });
+      await api.subscribe({ planId: pendingPlan.id, seatCount, teamId: targetTeamId || undefined });
       toast.success('Subscription active');
+      setPendingPlan(null);
       subs.reload();
       teams.reload();
     } catch (e) { toast.error('Could not subscribe', errMsg(e)); } finally { setBusy(null); }
@@ -36,6 +47,10 @@ export function PlansAndTeamsPage() {
   const openTeam = async (id: string) => {
     try { setSelectedTeam(await api.team(id)); } catch (e) { toast.error('Could not load team', errMsg(e)); }
   };
+
+  const estMinor = pendingPlan
+    ? pendingPlan.priceMinor + Math.max(0, seatCount - pendingPlan.includedSeats) * pendingPlan.seatPriceMinor
+    : 0;
 
   return (
     <div className="container page"><div className="stack-lg">
@@ -56,7 +71,7 @@ export function PlansAndTeamsPage() {
                 <li className="row-sm small"><Check size={14} color="var(--success)" />Version upgrade pull requests</li>
                 {p.seatPriceMinor > 0 && <li className="row-sm small"><Check size={14} color="var(--success)" />Extra seats at {formatMoney(p.seatPriceMinor, p.currency)} / {p.interval}</li>}
               </ul>
-              <Button variant={popular ? 'primary' : 'secondary'} loading={busy === p.id} disabled={!user} onClick={() => subscribe(p.id, p.includedSeats)}>
+              <Button variant={popular ? 'primary' : 'secondary'} loading={busy === p.id} disabled={!user} onClick={() => openSubscribe(p)}>
                 {user ? `Start ${p.name}` : t('plans.signInSub')}
               </Button>
             </div></Card>
@@ -73,7 +88,7 @@ export function PlansAndTeamsPage() {
                 <div className="small muted">{s.seatCount} seat{s.seatCount === 1 ? '' : 's'} · renews {formatDate(s.currentPeriodEnd)}</div>
               </div>
               {s.status === 'active' && !s.cancelAtPeriodEnd && (
-                <Button size="sm" variant="ghost" onClick={async () => { try { await api.cancelSubscription(s.id); toast.success('Scheduled to cancel at period end'); subs.reload(); } catch (e) { toast.error('Could not cancel', errMsg(e)); } }}>Cancel</Button>
+                <Button size="sm" variant="ghost" onClick={async () => { try { await api.cancelSubscription(s.id); toast.success('Scheduled to cancel at period end'); subs.reload(); } catch (e) { toast.error('Could not cancel', errMsg(e)); } }}>{t('common.cancel')}</Button>
               )}
             </div>
           ))}
@@ -84,19 +99,19 @@ export function PlansAndTeamsPage() {
         <Card><CardHeader title={t('plans.teamsTitle')} description={t('plans.teamsDesc')} />
           <div className="card-body stack">
             <div className="row">
-              <TextField placeholder="New workspace name, e.g. Solucien Engineering" value={newTeam} onChange={(e) => setNewTeam(e.target.value)} />
+              <div className="grow"><TextField placeholder="New workspace name, e.g. Solucien Engineering" value={newTeam} onChange={(e) => setNewTeam(e.target.value)} /></div>
               <Button variant="primary" disabled={newTeam.trim().length < 2} onClick={async () => {
                 try { await api.createTeam(newTeam.trim()); setNewTeam(''); toast.success('Team created'); teams.reload(); } catch (e) { toast.error('Could not create team', errMsg(e)); }
-              }}><Plus size={15} />Create</Button>
+              }}><Plus size={15} />{t('plans.createTeam')}</Button>
             </div>
             {(teams.data?.length ?? 0) === 0 ? (
-              <EmptyState icon={<Users size={20} />} title="No teams yet" description="Create a workspace to invite colleagues and track seats." />
+              <EmptyState icon={<Users size={20} />} title={t('plans.noTeams')} description={t('plans.noTeamsDesc')} />
             ) : (
               <div className="stack-sm">
                 {teams.data!.map((tm) => (
                   <div key={tm.id} className="row-between" style={{ padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
                     <div><div className="strong">{tm.name}</div><div className="small muted tabular">{tm.memberCount} / {tm.maxSeats} seats · {tm.myRole}</div></div>
-                    <Button size="sm" onClick={() => openTeam(tm.id)}>Manage</Button>
+                    <Button size="sm" onClick={() => openTeam(tm.id)}>{t('plans.manage')}</Button>
                   </div>
                 ))}
               </div>
@@ -105,10 +120,39 @@ export function PlansAndTeamsPage() {
         </Card>
       )}
 
-      {!user && <Alert tone="info">Sign in to create a team workspace or activate a monthly subscription.</Alert>}
+      {!user && <Alert tone="info">{t('plans.signInNotice')}</Alert>}
+
+      {pendingPlan && (
+        <Modal
+          open
+          onClose={() => setPendingPlan(null)}
+          title={t('plans.confirmTitle')}
+          footer={<><Button onClick={() => setPendingPlan(null)}>{t('common.cancel')}</Button><Button variant="primary" loading={busy === pendingPlan.id} onClick={() => void confirmSubscribe()}>{t('plans.confirmBtn')}</Button></>}
+        >
+          <div className="stack">
+            <div className="row-between">
+              <div><div className="strong">{pendingPlan.name}</div><div className="small muted">{pendingPlan.description}</div></div>
+              <div className="strong tabular">{formatMoney(estMinor, pendingPlan.currency)} / {pendingPlan.interval}</div>
+            </div>
+            <SelectField label={t('plans.selectWorkspace')} value={targetTeamId} onChange={(e) => setTargetTeamId(e.target.value)}>
+              <option value="">{t('plans.personal')}</option>
+              {(teams.data ?? []).map((tm) => <option key={tm.id} value={tm.id}>{tm.name}</option>)}
+            </SelectField>
+            <TextField
+              label={t('plans.seatsLabel')}
+              type="number"
+              min={pendingPlan.includedSeats}
+              max={100}
+              value={String(seatCount)}
+              onChange={(e) => setSeatCount(Math.max(pendingPlan.includedSeats, Number(e.target.value || pendingPlan.includedSeats)))}
+              help={pendingPlan.seatPriceMinor > 0 ? `${pendingPlan.includedSeats} included · extra seats ${formatMoney(pendingPlan.seatPriceMinor, pendingPlan.currency)} / ${pendingPlan.interval}` : `${pendingPlan.includedSeats} included`}
+            />
+          </div>
+        </Modal>
+      )}
 
       {selectedTeam && (
-        <Modal open onClose={() => setSelectedTeam(null)} title={selectedTeam.name} size="lg" footer={<Button onClick={() => setSelectedTeam(null)}>Close</Button>}>
+        <Modal open onClose={() => setSelectedTeam(null)} title={selectedTeam.name} size="lg" footer={<Button onClick={() => setSelectedTeam(null)}>{t('common.close')}</Button>}>
           <div className="stack">
             <div className="small muted tabular">{selectedTeam.memberCount} / {selectedTeam.maxSeats} seats used</div>
             <div className="stack-sm">
@@ -131,7 +175,7 @@ export function PlansAndTeamsPage() {
                 <SelectField label="Role" value={memberRole} onChange={(e) => setMemberRole(e.target.value as 'admin' | 'member')}><option value="member">Member</option><option value="admin">Admin</option></SelectField>
                 <Button variant="primary" disabled={!memberEmail} onClick={async () => {
                   try { await api.addTeamMember(selectedTeam.id, memberEmail, memberRole); setMemberEmail(''); setSelectedTeam(await api.team(selectedTeam.id)); teams.reload(); toast.success('Member added'); } catch (e) { toast.error('Could not add member', errMsg(e)); }
-                }}>Add</Button>
+                }}>{t('acc.add')}</Button>
               </div>
             )}
           </div>

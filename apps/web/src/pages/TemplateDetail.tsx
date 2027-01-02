@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Check, Copy, ExternalLink, Eye, GitBranch, Heart, Info, KeyRound, Lock, Maximize2, Star } from 'lucide-react';
 import { formatDate, titleCase } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
@@ -9,15 +9,15 @@ import { usePlatform } from '../platform';
 import { priceLabel } from './Marketplace';
 
 export function TemplateDetail() {
-  const { slug = '' } = useParams(); const { user } = useAuth(); const nav = useNavigate(); const { config } = usePlatform(); const toast = useToast(); const { t: tr } = useI18n();
+  const { slug = '' } = useParams(); const [sp] = useSearchParams(); const { user } = useAuth(); const nav = useNavigate(); const { config } = usePlatform(); const toast = useToast(); const { t: tr } = useI18n();
   const { data: t, error, loading, reload } = useAsync(() => api.template(slug), [slug, user?.id]);
   const reviews = useAsync(() => api.templateReviews(slug), [slug]);
   const favs = useAsync(() => (user ? api.favorites() : Promise.resolve([])), [user?.id]);
   const [demoOpen, setDemoOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [copiedSrc, setCopiedSrc] = useState(false);
-  const [leadOpen, setLeadOpen] = useState(false);
-  const [rating, setRating] = useState(5); const [revTitle, setRevTitle] = useState(''); const [revBody, setRevBody] = useState(''); const [revBusy, setRevBusy] = useState(false);
+  const [leadOpen, setLeadOpen] = useState(() => sp.get('quote') === '1');
+  const [rating, setRating] = useState(5); const [hoverRating, setHoverRating] = useState<number | null>(null); const [revTitle, setRevTitle] = useState(''); const [revBody, setRevBody] = useState(''); const [revBusy, setRevBusy] = useState(false);
   const [lead, setLead] = useState({ name: user?.name ?? '', email: user?.email ?? '', company: '', phone: '', message: '' });
 
   useEffect(() => {
@@ -69,7 +69,7 @@ export function TemplateDetail() {
       <Card><CardHeader title={tr('detail.reviews')} description={reviews.data?.count ? `${reviews.data.average} out of 5 across ${reviews.data.count} review${reviews.data.count === 1 ? '' : 's'}` : 'Be the first to review this template.'} /><div className="card-body stack">
         {(reviews.data?.items ?? []).map((rv) => (
           <div key={rv.id} style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
-            <div className="row-between"><div className="row-sm"><strong>{rv.authorName}</strong><span className="small muted tabular">{'★'.repeat(rv.rating)}{'☆'.repeat(5 - rv.rating)}</span></div><span className="small muted">{formatDate(rv.createdAt)}</span></div>
+            <div className="row-between"><div className="row-sm"><strong>{rv.authorName}</strong><span className="rating-star-row" aria-label={`${rv.rating} out of 5 stars`}>{[1, 2, 3, 4, 5].map((n) => <Star key={n} size={13} fill={n <= rv.rating ? 'currentColor' : 'none'} style={{ opacity: n <= rv.rating ? 1 : 0.32 }} aria-hidden />)}</span></div><span className="small muted">{formatDate(rv.createdAt)}</span></div>
             {rv.title && <div className="strong small" style={{ marginTop: 4 }}>{rv.title}</div>}
             {rv.body && <p className="text-2 small" style={{ marginTop: 2 }}>{rv.body}</p>}
           </div>
@@ -77,7 +77,10 @@ export function TemplateDetail() {
         {user ? (
           <div className="stack-sm">
             <h4>{tr('detail.leaveReview')}</h4>
-            <div className="row-sm">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`btn btn-sm ${rating >= n ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setRating(n)} aria-label={`Rate ${n} stars`}>{n}★</button>)}</div>
+            <div className="rating-pick-row" role="group" aria-label="Rating" onMouseLeave={() => setHoverRating(null)}>{[1, 2, 3, 4, 5].map((n) => {
+              const on = (hoverRating ?? rating) >= n;
+              return <button key={n} type="button" className={`rating-pick-btn${on ? ' on' : ''}`} onMouseEnter={() => setHoverRating(n)} onClick={() => setRating(n)} aria-label={`Rate ${n} stars`} aria-pressed={rating === n}><Star size={15} fill={on ? 'currentColor' : 'none'} aria-hidden /></button>;
+            })}</div>
             <TextField placeholder="Short headline (optional)" value={revTitle} onChange={(e) => setRevTitle(e.target.value)} />
             <TextAreaField placeholder="Share what worked well or what to watch out for." value={revBody} onChange={(e) => setRevBody(e.target.value)} />
             <div><Button variant="primary" size="sm" loading={revBusy} onClick={async () => {
