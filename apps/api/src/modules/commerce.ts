@@ -12,6 +12,75 @@ import { grantReferralRewardIfPending } from './growth';
 const lineSchema = z.object({ type: z.enum(['credit', 'template']), templateId: z.string().optional(), amountMinor: z.number().int().min(1).max(10_000_000).optional(), quantity: z.number().int().min(1).max(10).default(1) });
 const quoteBody = z.object({ lines: z.array(lineSchema).min(1).max(10), currency: z.string().length(3), promoCode: z.string().trim().max(40).optional(), voucherCode: z.string().trim().max(40).optional(), useCredit: z.boolean().optional() });
 
+function releaseOrder(c: AppContext, order: any) {
+  c.db.prepare("UPDATE promotion_redemptions SET status = 'released' WHERE order_id = ? AND status = 'reserved'").run(order.id);
+  if (order.voucherMinor > 0 && order.voucherCode) {
+    const v = c.t.vouchers.find({ code: order.voucherCode });
+    if (v) {
+      // Never reactivate an admin-disabled voucher on order release.
+      c.db.prepare("UPDATE vouchers SET balance_minor = balance_minor + ?, status = CASE WHEN status = 'depleted' THEN 'active' ELSE status END WHERE id = ?").run(order.voucherMinor, v.id);
+      c.t.voucherLedger.insert({ id: newId('vle'), voucherId: v.id, deltaMinor: order.voucherMinor, kind: 'release', orderId: order.id, note: 'Payment did not complete', createdAt: now() });
+    }
+  }
+}
+
+function nextReceiptNumber(c: AppContext) {
+  const year = new Date().getFullYear();
+  const prefix = `RCP-${year}-`;
+  const row = c.db.prepare('SELECT MAX(CAST(substr(receipt_number, 10) AS INTEGER)) AS max_seq FROM orders WHERE receipt_number LIKE ?').get(`${prefix}%`) as { max_seq: number | null };
+  return `${prefix}${String((row.max_seq ?? 0) + 1).padStart(6, '0')}`;
+}
+
+export function settleOrderSync(c: AppContext, orderId: string, outcome: 'success' | 'failure', reason?: string): { userId: string; type: 'payment_succeeded' | 'payment_failed'; title: string; body: string } | null {
+  const order = c.t.orders.get(orderId); if (!order || order.status !== 'pending') return null; // idempotent
+  const tx = c.db.prepare('SELECT * FROM transactions WHERE order_id = ? ORDER BY created_at DESC LIMIT 1').get(orderId) as any;
+  if (outcome === 'success') {
+    const receiptNumber = nextReceiptNumber(c);
+    c.t.orders.update(orderId, { status: 'paid', receiptNumber, updatedAt: now() });
+    if (tx && canTransition(tx.status, 'succeeded')) { c.t.transactions.update(tx.id, { status: 'succeeded', updatedAt: now() }); c.t.ledger.insert({ id: newId('led'), kind: 'payment', transactionId: tx.id, orderId, amountMinor: tx.amount_minor, currency: tx.currency, createdAt: now() }); }
+    c.db.prepare("UPDATE promotion_redemptions SET status = 'confirmed' WHERE order_id = ? AND status = 'reserved'").run(orderId);
+    for (const l of order.lines as QuoteLine[]) {
+      if (l.type === 'template' && l.templateId) c.db.prepare('INSERT OR IGNORE INTO entitlements (id, user_id, template_id, order_id, created_at) VALUES (?,?,?,?,?)').run(newId('ent'), order.userId, l.templateId, orderId, now());
+      if (l.type === 'credit') {
+        let v = c.db.prepare("SELECT id FROM vouchers WHERE owner_id = ? AND kind = 'credit' AND currency = ? AND status != 'disabled' LIMIT 1").get(order.userId, order.currency) as { id: string } | undefined;
+        if (!v) { v = { id: newId('vch') }; c.t.vouchers.insert({ id: v.id, code: `CR-${randomBytes(5).toString('hex').toUpperCase()}`, kind: 'credit', currency: order.currency, initialMinor: 0, balanceMinor: 0, ownerId: order.userId, status: 'active', createdAt: now() }); }
+        c.db.prepare("UPDATE vouchers SET balance_minor = balance_minor + ?, initial_minor = initial_minor + ?, status = 'active' WHERE id = ?").run(l.amountMinor, l.amountMinor, v.id);
+        c.t.voucherLedger.insert({ id: newId('vle'), voucherId: v.id, deltaMinor: l.amountMinor, kind: 'topup', orderId, note: 'Top-up', createdAt: now() });
+      }
+    }
+    grantReferralRewardIfPending(c, order.userId, orderId, order.currency);
+    return { userId: order.userId, type: 'payment_succeeded', title: 'Payment received', body: `Receipt ${receiptNumber}` };
+  }
+  c.t.orders.update(orderId, { status: 'failed', updatedAt: now() });
+  if (tx && canTransition(tx.status, 'failed')) c.t.transactions.update(tx.id, { status: 'failed', failureReason: reason ?? 'Payment was declined', updatedAt: now() });
+  releaseOrder(c, order);
+  return { userId: order.userId, type: 'payment_failed', title: 'Payment did not complete', body: reason ?? 'Your payment was declined. You have not been charged.' };
+}
+
+export async function reconcilePendingPayments(c: AppContext, olderThanMs = 2 * 60_000): Promise<{ checked: number; settled: number }> {
+  const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+  const stale = c.db.prepare("SELECT id, order_id, provider, provider_ref FROM transactions WHERE status = 'pending' AND provider != 'sandbox' AND created_at < ? LIMIT 20").all(cutoff) as Array<{ id: string; order_id: string; provider: string; provider_ref: string }>;
+  let checked = 0;
+  let settled = 0;
+  for (const tx of stale) {
+    const prov = c.providers.find((p) => p.id === tx.provider);
+    if (!prov || !prov.isConfigured()) continue;
+    checked += 1;
+    try {
+      const v = await prov.verify(tx.provider_ref);
+      if (v.status !== 'succeeded' && v.status !== 'failed') continue;
+      const outcome = v.status === 'succeeded' ? 'success' : 'failure';
+      const notice = c.db.transaction(() => settleOrderSync(c, tx.order_id, outcome, v.status === 'failed' ? 'Payment verification failed' : undefined))();
+      if (notice) {
+        settled += 1;
+        c.audit.record(null, null, { action: `payment.reconciled_${v.status}`, entityType: 'transaction', entityId: tx.id, meta: { provider: tx.provider, source: 'reconciler' } });
+        await c.notify.notify(notice.userId, { type: notice.type, title: notice.title, body: notice.body, link: '/billing' });
+      }
+    } catch { /* ignore transient provider errors during background sweep */ }
+  }
+  return { checked, settled };
+}
+
 export function commerceRoutes(c: AppContext): Routes {
   const r = new Routes(); const pay = 'payments' as const; const promo = 'promotions' as const;
 
@@ -67,48 +136,7 @@ export function commerceRoutes(c: AppContext): Routes {
     const err = e as { code?: string; message?: string } | null;
     return err?.code === 'SQLITE_CONSTRAINT_UNIQUE' || err?.code === 'SQLITE_CONSTRAINT_PRIMARYKEY' || /UNIQUE constraint failed/i.test(err?.message ?? '');
   };
-  function releaseOrder(order: any) {
-    c.db.prepare("UPDATE promotion_redemptions SET status = 'released' WHERE order_id = ? AND status = 'reserved'").run(order.id);
-    if (order.voucherMinor > 0 && order.voucherCode) {
-      const v = c.t.vouchers.find({ code: order.voucherCode });
-      if (v) {
-        // Never reactivate an admin-disabled voucher on order release.
-        c.db.prepare("UPDATE vouchers SET balance_minor = balance_minor + ?, status = CASE WHEN status = 'depleted' THEN 'active' ELSE status END WHERE id = ?").run(order.voucherMinor, v.id);
-        c.t.voucherLedger.insert({ id: newId('vle'), voucherId: v.id, deltaMinor: order.voucherMinor, kind: 'release', orderId: order.id, note: 'Payment did not complete', createdAt: now() });
-      }
-    }
-  }
-  function nextReceiptNumber() {
-    const year = new Date().getFullYear();
-    const prefix = `RCP-${year}-`;
-    const row = c.db.prepare('SELECT MAX(CAST(substr(receipt_number, 10) AS INTEGER)) AS max_seq FROM orders WHERE receipt_number LIKE ?').get(`${prefix}%`) as { max_seq: number | null };
-    return `${prefix}${String((row.max_seq ?? 0) + 1).padStart(6, '0')}`;
-  }
-  function settleSync(orderId: string, outcome: 'success' | 'failure', reason?: string): { userId: string; type: 'payment_succeeded' | 'payment_failed'; title: string; body: string } | null {
-    const order = c.t.orders.get(orderId); if (!order || order.status !== 'pending') return null; // idempotent
-    const tx = c.db.prepare('SELECT * FROM transactions WHERE order_id = ? ORDER BY created_at DESC LIMIT 1').get(orderId) as any;
-    if (outcome === 'success') {
-      const receiptNumber = nextReceiptNumber();
-      c.t.orders.update(orderId, { status: 'paid', receiptNumber, updatedAt: now() });
-      if (tx && canTransition(tx.status, 'succeeded')) { c.t.transactions.update(tx.id, { status: 'succeeded', updatedAt: now() }); c.t.ledger.insert({ id: newId('led'), kind: 'payment', transactionId: tx.id, orderId, amountMinor: tx.amount_minor, currency: tx.currency, createdAt: now() }); }
-      c.db.prepare("UPDATE promotion_redemptions SET status = 'confirmed' WHERE order_id = ? AND status = 'reserved'").run(orderId);
-      for (const l of order.lines as QuoteLine[]) {
-        if (l.type === 'template' && l.templateId) c.db.prepare('INSERT OR IGNORE INTO entitlements (id, user_id, template_id, order_id, created_at) VALUES (?,?,?,?,?)').run(newId('ent'), order.userId, l.templateId, orderId, now());
-        if (l.type === 'credit') {
-          let v = c.db.prepare("SELECT id FROM vouchers WHERE owner_id = ? AND kind = 'credit' AND currency = ? AND status != 'disabled' LIMIT 1").get(order.userId, order.currency) as { id: string } | undefined;
-          if (!v) { v = { id: newId('vch') }; c.t.vouchers.insert({ id: v.id, code: `CR-${randomBytes(5).toString('hex').toUpperCase()}`, kind: 'credit', currency: order.currency, initialMinor: 0, balanceMinor: 0, ownerId: order.userId, status: 'active', createdAt: now() }); }
-          c.db.prepare("UPDATE vouchers SET balance_minor = balance_minor + ?, initial_minor = initial_minor + ?, status = 'active' WHERE id = ?").run(l.amountMinor, l.amountMinor, v.id);
-          c.t.voucherLedger.insert({ id: newId('vle'), voucherId: v.id, deltaMinor: l.amountMinor, kind: 'topup', orderId, note: 'Top-up', createdAt: now() });
-        }
-      }
-      grantReferralRewardIfPending(c, order.userId, orderId, order.currency);
-      return { userId: order.userId, type: 'payment_succeeded', title: 'Payment received', body: `Receipt ${receiptNumber}` };
-    }
-    c.t.orders.update(orderId, { status: 'failed', updatedAt: now() });
-    if (tx && canTransition(tx.status, 'failed')) c.t.transactions.update(tx.id, { status: 'failed', failureReason: reason ?? 'Payment was declined', updatedAt: now() });
-    releaseOrder(order);
-    return { userId: order.userId, type: 'payment_failed', title: 'Payment did not complete', body: reason ?? 'Your payment was declined. You have not been charged.' };
-  }
+  const settleSync = (orderId: string, outcome: 'success' | 'failure', reason?: string) => settleOrderSync(c, orderId, outcome, reason);
   async function settle(orderId: string, outcome: 'success' | 'failure', reason?: string) {
     const notice = c.db.transaction(() => settleSync(orderId, outcome, reason))();
     if (notice) await c.notify.notify(notice.userId, { type: notice.type, title: notice.title, body: notice.body, link: '/billing' });
@@ -247,7 +275,7 @@ export function commerceRoutes(c: AppContext): Routes {
           return view(c.t.orders.get(orderId));
         } catch (e) { lastErr = e; c.log.warn({ provider: p.id, err: (e as Error).message }, 'provider initiation failed, trying next'); }
       }
-      c.db.transaction(() => { c.t.orders.update(orderId, { status: 'failed', updatedAt: now() }); releaseOrder(c.t.orders.get(orderId)); })();
+      c.db.transaction(() => { c.t.orders.update(orderId, { status: 'failed', updatedAt: now() }); releaseOrder(c, c.t.orders.get(orderId)); })();
       void lastErr; throw new HttpError(502, 'PAYMENT_UNAVAILABLE', 'We could not start the payment with any provider. You have not been charged.');
     } });
 

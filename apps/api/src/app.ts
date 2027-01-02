@@ -28,7 +28,7 @@ import { authRoutes } from './modules/auth';
 import { adminRoutes } from './modules/admin';
 import { templateRoutes } from './modules/templates';
 import { projectRoutes } from './modules/projects';
-import { commerceRoutes } from './modules/commerce';
+import { commerceRoutes, reconcilePendingPayments } from './modules/commerce';
 import { securityRoutes } from './modules/security';
 import { growthRoutes } from './modules/growth';
 import { bootstrap } from './seed';
@@ -232,22 +232,12 @@ export async function buildApp(opts: BuildOptions = {}) {
   let maintTimer: ReturnType<typeof setInterval> | null = null;
   if (opts.autostartJobs ?? env.NODE_ENV !== 'test') {
     ctx.jobs.start();
-    // Prune webhook replay logs older than 30 days and reconcile stale pending live transactions.
+    // Prune webhook replay logs older than 30 days and idempotently settle stale pending live transactions.
     maintTimer = setInterval(() => {
       try {
         const cutoff30d = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
         db.prepare('DELETE FROM webhook_events WHERE received_at < ?').run(cutoff30d);
-        const cutoff2m = new Date(Date.now() - 2 * 60_000).toISOString();
-        const stale = db.prepare("SELECT id, order_id, provider, provider_ref FROM transactions WHERE status = 'pending' AND provider != 'sandbox' AND created_at < ? LIMIT 20").all(cutoff2m) as Array<{ id: string; order_id: string; provider: string; provider_ref: string }>;
-        for (const tx of stale) {
-          const prov = ctx.providers.find((p) => p.id === tx.provider);
-          if (!prov || !prov.isConfigured()) continue;
-          void prov.verify(tx.provider_ref).then((v) => {
-            if (v.status === 'succeeded' || v.status === 'failed') {
-              ctx.audit.record(null, null, { action: `payment.reconciled_${v.status}`, entityType: 'transaction', entityId: tx.id, meta: { provider: tx.provider } });
-            }
-          }).catch(() => undefined);
-        }
+        void reconcilePendingPayments(ctx, 2 * 60_000);
       } catch { /* ignore background maintenance errors */ }
     }, 5 * 60_000);
     maintTimer.unref?.();
