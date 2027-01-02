@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Activity, BadgePercent, Bell, Boxes, CornerDownLeft, CreditCard, FolderGit2, GitBranch, History, Layers, LayoutDashboard, LifeBuoy, LogOut, Menu, MessageSquare, Palette, Search, Settings2, ShieldCheck, Users as UsersIcon, Workflow } from 'lucide-react';
@@ -10,16 +10,22 @@ import { api, errMsg } from './api';
 import { usePlatform } from './platform';
 import { LoginPage } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
-import { TemplatesPage } from './pages/Templates';
-import { TemplateEditor } from './pages/TemplateEditor';
-import { SourcesPage } from './pages/Sources';
-import { ProvisioningPage } from './pages/Provisioning';
-import { ProjectsPage } from './pages/Projects';
-import { UsersPage, RolesPage } from './pages/Users';
-import { PaymentsPage, PromotionsPage } from './pages/Commerce';
-import { SettingsPage } from './pages/Settings';
-import { AuditPage } from './pages/Audit';
-import { LeadsPage, MonitoringPage, SubscriptionsAdminPage, SupportAdminPage } from './pages/Growth';
+
+const TemplatesPage = lazy(() => import('./pages/Templates').then((m) => ({ default: m.TemplatesPage })));
+const TemplateEditor = lazy(() => import('./pages/TemplateEditor').then((m) => ({ default: m.TemplateEditor })));
+const SourcesPage = lazy(() => import('./pages/Sources').then((m) => ({ default: m.SourcesPage })));
+const ProvisioningPage = lazy(() => import('./pages/Provisioning').then((m) => ({ default: m.ProvisioningPage })));
+const ProjectsPage = lazy(() => import('./pages/Projects').then((m) => ({ default: m.ProjectsPage })));
+const UsersPage = lazy(() => import('./pages/Users').then((m) => ({ default: m.UsersPage })));
+const RolesPage = lazy(() => import('./pages/Users').then((m) => ({ default: m.RolesPage })));
+const PaymentsPage = lazy(() => import('./pages/Commerce').then((m) => ({ default: m.PaymentsPage })));
+const PromotionsPage = lazy(() => import('./pages/Commerce').then((m) => ({ default: m.PromotionsPage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
+const AuditPage = lazy(() => import('./pages/Audit').then((m) => ({ default: m.AuditPage })));
+const LeadsPage = lazy(() => import('./pages/Growth').then((m) => ({ default: m.LeadsPage })));
+const MonitoringPage = lazy(() => import('./pages/Growth').then((m) => ({ default: m.MonitoringPage })));
+const SubscriptionsAdminPage = lazy(() => import('./pages/Growth').then((m) => ({ default: m.SubscriptionsAdminPage })));
+const SupportAdminPage = lazy(() => import('./pages/Growth').then((m) => ({ default: m.SupportAdminPage })));
 
 type GlassStyle = 'ocean' | 'solucien' | 'midnight';
 const GLASS_ORDER: GlassStyle[] = ['ocean', 'solucien', 'midnight'];
@@ -442,27 +448,29 @@ function Guard({ perm, module, children }: { perm: string; module?: ModuleId; ch
 
 export function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route element={<Shell />}>
-        <Route index element={<Home />} />
-        <Route path="monitoring" element={<Guard perm="dashboard.view"><MonitoringPage /></Guard>} />
-        <Route path="leads" element={<Guard perm="lead.view"><LeadsPage /></Guard>} />
-        <Route path="support" element={<Guard perm="support.view"><SupportAdminPage /></Guard>} />
-        <Route path="subscriptions" element={<Guard perm="subscription.view"><SubscriptionsAdminPage /></Guard>} />
-        <Route path="templates" element={<Guard perm="template.view" module="marketplace"><TemplatesPage /></Guard>} />
-        <Route path="templates/:id" element={<Guard perm="template.view" module="marketplace"><TemplateEditor /></Guard>} />
-        <Route path="provisioning" element={<Guard perm="template.view_provisioning" module="marketplace"><ProvisioningPage /></Guard>} />
-        <Route path="sources" element={<Guard perm="template.view" module="marketplace"><SourcesPage /></Guard>} />
-        <Route path="projects" element={<Guard perm="project.support_view" module="marketplace"><ProjectsPage /></Guard>} />
-        <Route path="payments" element={<Guard perm="payment.view" module="payments"><PaymentsPage /></Guard>} />
-        <Route path="promotions" element={<Guard perm="promotion.view" module="promotions"><PromotionsPage /></Guard>} />
-        <Route path="users" element={<Guard perm="user.view"><UsersPage /></Guard>} />
-        <Route path="roles" element={<Guard perm="role.view"><RolesPage /></Guard>} />
-        <Route path="settings" element={<Guard perm="config.view"><SettingsPage /></Guard>} />
-        <Route path="audit" element={<Guard perm="audit.view"><AuditPage /></Guard>} />
-        <Route path="*" element={<Alert tone="info" title="Page not found">That page does not exist.</Alert>} />
-      </Route>
-    </Routes>
+    <Suspense fallback={<div style={{ padding: 40 }}><PageLoading /></div>}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<Shell />}>
+          <Route index element={<Home />} />
+          <Route path="monitoring" element={<Guard perm="dashboard.view"><MonitoringPage /></Guard>} />
+          <Route path="leads" element={<Guard perm="lead.view"><LeadsPage /></Guard>} />
+          <Route path="support" element={<Guard perm="support.view"><SupportAdminPage /></Guard>} />
+          <Route path="subscriptions" element={<Guard perm="subscription.view"><SubscriptionsAdminPage /></Guard>} />
+          <Route path="templates" element={<Guard perm="template.view" module="marketplace"><TemplatesPage /></Guard>} />
+          <Route path="templates/:id" element={<Guard perm="template.view" module="marketplace"><TemplateEditor /></Guard>} />
+          <Route path="provisioning" element={<Guard perm="template.view_provisioning" module="marketplace"><ProvisioningPage /></Guard>} />
+          <Route path="sources" element={<Guard perm="template.view" module="marketplace"><SourcesPage /></Guard>} />
+          <Route path="projects" element={<Guard perm="project.support_view" module="marketplace"><ProjectsPage /></Guard>} />
+          <Route path="payments" element={<Guard perm="payment.view" module="payments"><PaymentsPage /></Guard>} />
+          <Route path="promotions" element={<Guard perm="promotion.view" module="promotions"><PromotionsPage /></Guard>} />
+          <Route path="users" element={<Guard perm="user.view"><UsersPage /></Guard>} />
+          <Route path="roles" element={<Guard perm="role.view"><RolesPage /></Guard>} />
+          <Route path="settings" element={<Guard perm="config.view"><SettingsPage /></Guard>} />
+          <Route path="audit" element={<Guard perm="audit.view"><AuditPage /></Guard>} />
+          <Route path="*" element={<Alert tone="info" title="Page not found">That page does not exist.</Alert>} />
+        </Route>
+      </Routes>
+    </Suspense>
   );
 }

@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, Check, CircleAlert, FileUp, Plus, Trash2 } fr
 import { formatDate, formatMoney, relativeTime, titleCase } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
 import type { AdminTemplate, ApprovedSource, TemplateAction, TemplateVersion, VersionChecks } from '@solucien/types';
-import { Alert, Badge, Button, Card, CardHeader, ChipInput, DataTable, EmptyState, ErrorState, KeyValue, Modal, PageHeader, PageLoading, SelectField, StatusBadge, Switch, Tabs, TemplateThumb, TextAreaField, TextField, useAsync, useToast, ConfirmDialog, Field } from '@solucien/ui';
+import { Alert, Badge, Button, Card, CardHeader, ChipInput, DataTable, EmptyState, ErrorState, KeyValue, Modal, PageHeader, PageLoading, SelectField, StatusBadge, Switch, Tabs, TemplateThumb, TextAreaField, TextField, useAsync, useI18n, useToast, ConfirmDialog, Field } from '@solucien/ui';
 import { api, errMsg } from '../api';
 import { usePlatform } from '../platform';
 
@@ -19,7 +19,7 @@ function RowsEditor<T>({ label, rows, onChange, blank, render, max = 20 }: { lab
 }
 
 export function TemplateEditor() {
-  const { id = '' } = useParams(); const { can } = useAuth(); const { config } = usePlatform();
+  const { id = '' } = useParams(); const { can } = useAuth(); const { t: tr } = useI18n(); const { config } = usePlatform();
   const { data: t, error, loading, reload, setData } = useAsync(() => api.adminTemplate(id), [id]);
   const [tab, setTab] = useState<Tab>('details');
   if (loading && !t) return <PageLoading />; if (error) return <ErrorState error={error} onRetry={reload} />; if (!t) return null;
@@ -28,11 +28,11 @@ export function TemplateEditor() {
 
   return (
     <div className="stack-lg">
-      <PageHeader breadcrumbs={<><Link to="/templates"><ArrowLeft size={13} style={{ verticalAlign: -2 }} /> Templates</Link></>}
+      <PageHeader breadcrumbs={<><Link to="/templates"><ArrowLeft size={13} style={{ verticalAlign: -2 }} /> {tr('adm.tple.back')}</Link></>}
         title={<span className="row" style={{ gap: 12, flexWrap: 'wrap' }}>{t.name}<StatusBadge status={t.status} />{t.versionInfo && <Badge plain>v{t.versionInfo.version}</Badge>}</span>}
         description={t.summary || 'Add a summary in the Details tab.'} actions={<WorkflowActions t={t} onChange={refresh} />} />
       {t.status === 'draft' && t.reviewNotes && <Alert tone="warning" title="Changes requested by a reviewer">{t.reviewNotes}</Alert>}
-      <Tabs<Tab> value={tab} onChange={setTab} tabs={[{ id: 'details', label: 'Details' }, { id: 'media', label: 'Media' }, { id: 'source', label: `Source & versions (${t.versions.length})` }, { id: 'review', label: 'Review & publish' }, { id: 'preview', label: 'Preview' }, { id: 'history', label: 'History' }]} />
+      <Tabs<Tab> value={tab} onChange={setTab} tabs={[{ id: 'details', label: tr('adm.tple.tabDetails') }, { id: 'media', label: tr('adm.tple.tabMedia') }, { id: 'source', label: `${tr('adm.tple.tabSource')} (${t.versions.length})` }, { id: 'review', label: tr('adm.tple.tabReview') }, { id: 'preview', label: tr('adm.tple.tabPreview') }, { id: 'history', label: tr('adm.tple.tabHistory') }]} />
       {tab === 'details' && <DetailsForm t={t} editable={editable} categories={config.categories} onSaved={refresh} canFeature={can('template.publish')} />}
       {tab === 'media' && <MediaTab t={t} editable={editable} onSaved={refresh} />}
       {tab === 'source' && <SourceTab t={t} onChange={refresh} />}
@@ -77,6 +77,7 @@ const pickForm = (t: AdminTemplate) => ({ name: t.name, summary: t.summary, desc
   capabilities: t.capabilities, configFields: t.configFields, requiredEnv: t.requiredEnv, externalServices: t.externalServices });
 
 function DetailsForm({ t, editable, categories, onSaved, canFeature }: { t: AdminTemplate; editable: boolean; categories: string[]; onSaved: (t: AdminTemplate) => void; canFeature: boolean }) {
+  const { t: tr } = useI18n();
   const toast = useToast(); const [f, setF] = useState(() => pickForm(t)); const [busy, setBusy] = useState(false); const [errs, setErrs] = useState<Record<string, string>>({});
   useEffect(() => { setF(pickForm(t)); }, [t]);
   const dirty = useMemo(() => JSON.stringify(f) !== JSON.stringify(pickForm(t)), [f, t]);
@@ -122,7 +123,7 @@ function DetailsForm({ t, editable, categories, onSaved, canFeature }: { t: Admi
           render={(r, s) => <><TextField label="Name" value={r.name} placeholder="DATABASE_URL" onChange={(e) => s({ name: e.target.value.toUpperCase() })} /><TextField label="Description" value={r.description} onChange={(e) => s({ description: e.target.value })} /><Field label="Secret"><Switch checked={r.secret} onChange={(v) => s({ secret: v })} label="Secret" /></Field></>} />
         <ChipInput label="Other external services" value={f.externalServices} onChange={(v) => !dis && set('externalServices', v)} placeholder="PostgreSQL, Redis…" />
       </div></Card>
-      {editable && <div className="row" style={{ position: 'sticky', bottom: 12, justifyContent: 'flex-end' }}><Card className="card-pad" ><div className="row"><span className="small muted">{dirty ? 'You have unsaved changes' : 'All changes saved'}</span><Button variant="primary" loading={busy} disabled={!dirty} onClick={save}><Check size={16} />Save changes</Button></div></Card></div>}
+      {editable && <div className="row" style={{ position: 'sticky', bottom: 12, justifyContent: 'flex-end' }}><Card className="card-pad" ><div className="row"><span className="small muted">{dirty ? tr('adm.tple.unsaved') : tr('adm.tple.allSaved')}</span><Button variant="primary" loading={busy} disabled={!dirty} onClick={save}><Check size={16} />{tr('adm.tple.saveChanges')}</Button></div></Card></div>}
     </div>
   );
 }

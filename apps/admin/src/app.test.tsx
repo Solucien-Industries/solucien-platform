@@ -21,7 +21,7 @@ function mockFetch(me: unknown) {
     return ok([]);
   }) as typeof fetch;
 }
-const mount = (route = '/') => render(<ThemeProvider><ToastProvider><PlatformProvider><AuthProvider client={api}><MemoryRouter initialEntries={[route]}><App /></MemoryRouter></AuthProvider></PlatformProvider></ToastProvider></ThemeProvider>);
+const mount = (route = '/') => render(<ThemeProvider><ToastProvider><PlatformProvider><AuthProvider client={api}><MemoryRouter initialEntries={[route]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><App /></MemoryRouter></AuthProvider></PlatformProvider></ToastProvider></ThemeProvider>);
 
 describe('admin app', () => {
   beforeEach(() => { localStorage.clear(); api.setToken(null); });

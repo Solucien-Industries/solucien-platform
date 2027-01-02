@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -29,17 +29,21 @@ import { Alert, Avatar, Dropdown, LocaleToggle, Logo, PageLoading, useDebounced,
 import { api, errMsg } from './api';
 import { usePlatform } from './platform';
 import { GLASS_LABELS, WebGlassProvider, useWebGlass } from './glass';
-import { ForgotPage, LoginPage, OAuthCallback, RegisterPage, ResetPage, VerifyEmailPage } from './pages/Auth';
 import { Home, Catalogue } from './pages/Marketplace';
-import { TemplateDetail } from './pages/TemplateDetail';
-import { StartProject } from './pages/StartProject';
-import { ProjectsList, ProjectWorkspace } from './pages/Projects';
-import { BillingPage, CheckoutPage, ReceiptPage, SandboxPayPage } from './pages/Billing';
-import { AccountPage } from './pages/Account';
-import { PlansAndTeamsPage } from './pages/PlansAndTeams';
-import { HelpCenterPage } from './pages/HelpCenter';
-import { CompanyPage } from './pages/Company';
-import { FavoritesPage } from './pages/Favorites';
+import { ForgotPage, LoginPage, OAuthCallback, RegisterPage, ResetPage, VerifyEmailPage } from './pages/Auth';
+const TemplateDetail = lazy(() => import('./pages/TemplateDetail').then((m) => ({ default: m.TemplateDetail })));
+const StartProject = lazy(() => import('./pages/StartProject').then((m) => ({ default: m.StartProject })));
+const ProjectsList = lazy(() => import('./pages/Projects').then((m) => ({ default: m.ProjectsList })));
+const ProjectWorkspace = lazy(() => import('./pages/Projects').then((m) => ({ default: m.ProjectWorkspace })));
+const BillingPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingPage })));
+const CheckoutPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.CheckoutPage })));
+const ReceiptPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.ReceiptPage })));
+const SandboxPayPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.SandboxPayPage })));
+const AccountPage = lazy(() => import('./pages/Account').then((m) => ({ default: m.AccountPage })));
+const PlansAndTeamsPage = lazy(() => import('./pages/PlansAndTeams').then((m) => ({ default: m.PlansAndTeamsPage })));
+const HelpCenterPage = lazy(() => import('./pages/HelpCenter').then((m) => ({ default: m.HelpCenterPage })));
+const CompanyPage = lazy(() => import('./pages/Company').then((m) => ({ default: m.CompanyPage })));
+const FavoritesPage = lazy(() => import('./pages/Favorites').then((m) => ({ default: m.FavoritesPage })));
 
 function NotificationBell() {
   const nav = useNavigate();
@@ -595,32 +599,34 @@ function ModuleGate({ module, children }: { module: 'marketplace' | 'payments'; 
 export function App() {
   return (
     <WebGlassProvider>
-      <Routes>
-        <Route path="login" element={<LoginPage />} />
-        <Route path="register" element={<RegisterPage />} />
-        <Route path="forgot-password" element={<ForgotPage />} />
-        <Route path="reset-password" element={<ResetPage />} />
-        <Route path="verify-email" element={<VerifyEmailPage />} />
-        <Route path="auth/callback" element={<OAuthCallback />} />
-        <Route element={<Layout />}>
-          <Route index element={<ModuleGate module="marketplace"><Home /></ModuleGate>} />
-          <Route path="templates" element={<ModuleGate module="marketplace"><Catalogue /></ModuleGate>} />
-          <Route path="favorites" element={<ModuleGate module="marketplace"><RequireAuth><FavoritesPage /></RequireAuth></ModuleGate>} />
-          <Route path="templates/:slug" element={<ModuleGate module="marketplace"><TemplateDetail /></ModuleGate>} />
-          <Route path="templates/:slug/start" element={<ModuleGate module="marketplace"><RequireAuth><StartProject /></RequireAuth></ModuleGate>} />
-          <Route path="projects" element={<ModuleGate module="marketplace"><RequireAuth><ProjectsList /></RequireAuth></ModuleGate>} />
-          <Route path="projects/:id" element={<ModuleGate module="marketplace"><RequireAuth><ProjectWorkspace /></RequireAuth></ModuleGate>} />
-          <Route path="billing" element={<ModuleGate module="payments"><RequireAuth><BillingPage /></RequireAuth></ModuleGate>} />
-          <Route path="checkout" element={<ModuleGate module="payments"><RequireAuth><CheckoutPage /></RequireAuth></ModuleGate>} />
-          <Route path="pay/sandbox/:ref" element={<RequireAuth><SandboxPayPage /></RequireAuth>} />
-          <Route path="receipts/:orderId" element={<RequireAuth><ReceiptPage /></RequireAuth>} />
-          <Route path="account" element={<RequireAuth><AccountPage /></RequireAuth>} />
-          <Route path="plans" element={<PlansAndTeamsPage />} />
-          <Route path="help" element={<HelpCenterPage />} />
-          <Route path="about" element={<CompanyPage />} />
-          <Route path="*" element={<div className="container page"><Alert tone="info" title="Page not found">That page doesn’t exist. <Link to="/">Go to the marketplace</Link>.</Alert></div>} />
-        </Route>
-      </Routes>
+      <Suspense fallback={<div className="container page"><PageLoading /></div>}>
+        <Routes>
+          <Route path="login" element={<LoginPage />} />
+          <Route path="register" element={<RegisterPage />} />
+          <Route path="forgot-password" element={<ForgotPage />} />
+          <Route path="reset-password" element={<ResetPage />} />
+          <Route path="verify-email" element={<VerifyEmailPage />} />
+          <Route path="auth/callback" element={<OAuthCallback />} />
+          <Route element={<Layout />}>
+            <Route index element={<ModuleGate module="marketplace"><Home /></ModuleGate>} />
+            <Route path="templates" element={<ModuleGate module="marketplace"><Catalogue /></ModuleGate>} />
+            <Route path="favorites" element={<ModuleGate module="marketplace"><RequireAuth><FavoritesPage /></RequireAuth></ModuleGate>} />
+            <Route path="templates/:slug" element={<ModuleGate module="marketplace"><TemplateDetail /></ModuleGate>} />
+            <Route path="templates/:slug/start" element={<ModuleGate module="marketplace"><RequireAuth><StartProject /></RequireAuth></ModuleGate>} />
+            <Route path="projects" element={<ModuleGate module="marketplace"><RequireAuth><ProjectsList /></RequireAuth></ModuleGate>} />
+            <Route path="projects/:id" element={<ModuleGate module="marketplace"><RequireAuth><ProjectWorkspace /></RequireAuth></ModuleGate>} />
+            <Route path="billing" element={<ModuleGate module="payments"><RequireAuth><BillingPage /></RequireAuth></ModuleGate>} />
+            <Route path="checkout" element={<ModuleGate module="payments"><RequireAuth><CheckoutPage /></RequireAuth></ModuleGate>} />
+            <Route path="pay/sandbox/:ref" element={<RequireAuth><SandboxPayPage /></RequireAuth>} />
+            <Route path="receipts/:orderId" element={<RequireAuth><ReceiptPage /></RequireAuth>} />
+            <Route path="account" element={<RequireAuth><AccountPage /></RequireAuth>} />
+            <Route path="plans" element={<PlansAndTeamsPage />} />
+            <Route path="help" element={<HelpCenterPage />} />
+            <Route path="about" element={<CompanyPage />} />
+            <Route path="*" element={<div className="container page"><Alert tone="info" title="Page not found">That page doesn’t exist. <Link to="/">Go to the marketplace</Link>.</Alert></div>} />
+          </Route>
+        </Routes>
+      </Suspense>
     </WebGlassProvider>
   );
 }
