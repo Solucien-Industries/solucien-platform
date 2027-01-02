@@ -26,7 +26,8 @@ export function adminRoutes(c: AppContext): Routes {
   const mod = 'marketplace' as const;
 
   // ================= Dashboard =================
-  r.add({ method: 'GET', path: '/admin/dashboard', summary: 'Operational dashboard', tag: 'Admin · Dashboard', auth: { permission: 'dashboard.view' }, handler: (): DashboardStats => {
+  r.add({ method: 'GET', path: '/admin/dashboard', summary: 'Operational dashboard', tag: 'Admin · Dashboard', auth: { permission: 'dashboard.view' }, query: z.object({ days: z.coerce.number().int().refine((d) => [7, 14, 30].includes(d), 'Must be 7, 14 or 30').default(14) }), handler: ({ query }): DashboardStats => {
+    const days = query.days;
     const n = (sql: string, ...a: any[]) => (c.db.prepare(sql).get(...a) as { n: number }).n;
     const templates: Record<string, number> = {};
     for (const row of c.db.prepare('SELECT status, COUNT(*) n FROM templates GROUP BY status').all() as any[]) templates[row.status] = row.n;
@@ -34,9 +35,9 @@ export function adminRoutes(c: AppContext): Routes {
     const cur = c.settings.regional().defaultCurrency;
     const series = (sql: string, ...a: any[]): SeriesPoint[] => {
       const map = new Map((c.db.prepare(sql).all(...a) as any[]).map((x) => [x.d, x.v]));
-      return lastDays(14).map((date) => ({ date, value: Number(map.get(date) ?? 0) }));
+      return lastDays(days).map((date) => ({ date, value: Number(map.get(date) ?? 0) }));
     };
-    const since = new Date(Date.now() - 14 * 86400_000).toISOString();
+    const since = new Date(Date.now() - days * 86400_000).toISOString();
     return {
       users: n('SELECT COUNT(*) n FROM users'), customers: n("SELECT COUNT(*) n FROM users WHERE role = 'user'"), templates, projects: n("SELECT COUNT(*) n FROM projects WHERE status != 'archived'"),
       activeProvisioning: n("SELECT COUNT(*) n FROM provisioning_jobs WHERE status IN ('queued','running')"), provisioningSuccessRate: ok + bad ? Math.round((ok / (ok + bad)) * 1000) / 10 : null,

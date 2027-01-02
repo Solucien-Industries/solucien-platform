@@ -24,8 +24,8 @@ export async function bootstrap(c: AppContext) {
     c.log.info({ email }, 'bootstrap super admin ensured');
   }
   if (env.SEED_DEMO_DATA && !c.settings.get('demoSeeded', false)) { await seedDemo(c); c.settings.set('demoSeeded', true, null); c.log.info('demo data seeded'); }
-  if (env.SEED_DEMO_DATA && !c.settings.get('solucienOrgReposSeeded', false)) { seedOrgRepos(c); c.settings.set('solucienOrgReposSeeded', true, null); c.log.info('Solucien-Industries repositories seeded'); }
-  if (env.SEED_DEMO_DATA && !c.settings.get('templatePreviewsSeeded', false)) { seedTemplatePreviews(c); c.settings.set('templatePreviewsSeeded', true, null); c.log.info('template preview images seeded'); }
+  if ((env.SEED_DEMO_DATA || env.SEED_ORG_REPOS) && !c.settings.get('solucienOrgReposSeeded', false)) { seedOrgRepos(c); c.settings.set('solucienOrgReposSeeded', true, null); c.log.info('Solucien-Industries repositories seeded'); }
+  if ((env.SEED_DEMO_DATA || env.SEED_ORG_REPOS) && !c.settings.get('templatePreviewsSeeded', false)) { seedTemplatePreviews(c); c.settings.set('templatePreviewsSeeded', true, null); c.log.info('template preview images seeded'); }
   if (!c.settings.get('growthSeeded', false)) { seedGrowthDefaults(c); c.settings.set('growthSeeded', true, null); c.log.info('plans, help articles, and announcements seeded'); }
 }
 
@@ -49,7 +49,7 @@ export function seedGrowthDefaults(c: AppContext) {
       .run(a.id, a.slug, a.title, a.category, a.body, a.sort, ts, ts);
   }
   c.db.prepare('INSERT OR IGNORE INTO announcements (id, title, body, tone, audience, active, created_at) VALUES (?,?,?,?,?,1,?)')
-    .run('ann_welcome_launch', 'New in Solucien', 'Two-factor sign-in, POPIA data export, template upgrade PRs, South African payment adapters (PayFast, Ozow, Yoco), and Afrikaans support are now available.', 'info', 'customers', ts);
+    .run('ann_welcome_launch', 'New in Solucien', 'Two-factor sign-in, POPIA data export, template upgrade PRs, South African payment adapters (PayFast, Ozow, Yoco), and Afrikaans & French support are now available.', 'info', 'customers', ts);
 }
 
 const CHECKS_OK = { ci: 'passed', security: 'passed', dependencies: 'passed', docs: 'passed', license: 'passed' };

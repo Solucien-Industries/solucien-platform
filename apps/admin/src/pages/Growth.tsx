@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Download, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { formatDate, formatMoney, fromMinor, toMinor } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
@@ -10,7 +11,9 @@ import { usePlatform } from '../platform';
 
 export function LeadsPage() {
   const { can } = useAuth(); const { config } = usePlatform(); const toast = useToast();
-  const [status, setStatus] = useState('');
+  const [sp, setSp] = useSearchParams();
+  const status = sp.get('status') ?? '';
+  const setStatus = (s: string) => { const n = new URLSearchParams(sp); if (s) n.set('status', s); else n.delete('status'); setSp(n, { replace: true }); };
   const leads = useAsync(() => api.adminLeads(status || undefined), [status]);
   const [editing, setEditing] = useState<SalesLeadDto | null>(null);
   const [draft, setDraft] = useState({ status: 'new' as SalesLeadDto['status'], quote: '', currency: config.regional.defaultCurrency, followUpAt: '', notes: '' });
@@ -93,8 +96,10 @@ export function LeadsPage() {
 
 export function SupportAdminPage() {
   const { can } = useAuth(); const toast = useToast();
-  const [tab, setTab] = useState<'tickets' | 'help' | 'announcements'>('tickets');
-  const tickets = useAsync(() => api.adminTickets(), []);
+  const [sp] = useSearchParams();
+  const ticketStatus = sp.get('status') ?? undefined;
+  const [tab, setTab] = useState<'tickets' | 'help' | 'announcements'>(() => (sp.get('tab') === 'help' ? 'help' : sp.get('tab') === 'announcements' ? 'announcements' : 'tickets'));
+  const tickets = useAsync(() => api.adminTickets(ticketStatus ? { status: ticketStatus } : undefined), [ticketStatus]);
   const articles = useAsync(() => api.adminHelpArticles(), []);
   const anns = useAsync(() => (can('announcement.manage') ? api.adminAnnouncements() : Promise.resolve([])), []);
   const [openTicket, setOpenTicket] = useState<SupportTicketDto | null>(null);

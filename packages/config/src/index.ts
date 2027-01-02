@@ -147,6 +147,8 @@ export const EnvSchema = z.object({
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().optional(),
   SEED_DEMO_DATA: bool.default('false'),
+  /** Opt-in: seeds the public Solucien-Industries GitHub repositories without creating demo accounts or fictional templates. */
+  SEED_ORG_REPOS: bool.default('false'),
   ALLOW_DEMO_SEED_IN_PRODUCTION: bool.default('false'),
   RATE_LIMIT_MAX: z.coerce.number().default(300),
   // Authentication

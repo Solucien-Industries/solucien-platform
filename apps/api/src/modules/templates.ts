@@ -38,6 +38,8 @@ function toCard(t: any, v: any | null): TemplateCard {
     technologies: t.technologies, features: t.features, thumbnailAssetId: t.thumbnailAssetId, thumbnailStyle: t.thumbnailStyle, accent: t.accent, access: t.access,
     priceCents: t.priceCents, currency: t.currency, complexity: t.complexity, version: v?.version ?? null, publishedAt: t.publishedAt, featured: !!t.featured,
     sourceOrg: v?.sourceOrg ?? null, sourceRepo: v?.sourceRepo ?? null, docsUrl: t.docsUrl || null,
+    ratingAverage: t._ratingAvg != null ? Math.round(Number(t._ratingAvg) * 10) / 10 : null,
+    ratingCount: t._ratingCount != null ? Number(t._ratingCount) : 0,
   };
 }
 function toDetail(t: any, v: any | null): TemplateDetail {
@@ -53,17 +55,25 @@ export function publishedTemplates(c: AppContext) {
   const rows = c.db.prepare(`SELECT t.*, v.id AS _v_id, v.template_id AS _v_template_id, v.version AS _v_version, v.ref_type AS _v_ref_type, v.ref AS _v_ref,
     v.commit_sha AS _v_commit_sha, v.source_org AS _v_source_org, v.source_repo AS _v_source_repo, v.release_notes AS _v_release_notes,
     v.compatibility AS _v_compatibility, v.breaking_changes AS _v_breaking_changes, v.checks_json AS _v_checks_json, v.status AS _v_status,
-    v.created_by AS _v_created_by, v.approved_by AS _v_approved_by, v.created_at AS _v_created_at, v.approved_at AS _v_approved_at, v.published_at AS _v_published_at
+    v.created_by AS _v_created_by, v.approved_by AS _v_approved_by, v.created_at AS _v_created_at, v.approved_at AS _v_approved_at, v.published_at AS _v_published_at,
+    rv.avg_rating AS _rating_avg, rv.review_count AS _rating_count
     FROM templates t JOIN template_versions v ON v.id = t.current_version_id
+    LEFT JOIN (SELECT template_id, AVG(rating) AS avg_rating, COUNT(*) AS review_count FROM template_public_reviews GROUP BY template_id) rv ON rv.template_id = t.id
     WHERE t.status = 'published' AND t.visibility = 'public' AND v.status = 'published'`).all() as Array<Record<string, unknown>>;
   return rows.map((row) => {
     const tRow: Record<string, unknown> = {};
     const vRow: Record<string, unknown> = {};
+    let ratingAvg: unknown = null; let ratingCount = 0;
     for (const [k, val] of Object.entries(row)) {
-      if (k.startsWith('_v_')) vRow[k.slice(3)] = val;
+      if (k === '_rating_avg') ratingAvg = val;
+      else if (k === '_rating_count') ratingCount = Number(val ?? 0);
+      else if (k.startsWith('_v_')) vRow[k.slice(3)] = val;
       else tRow[k] = val;
     }
-    return { t: fromRows([tRow])[0], v: fromRows([vRow])[0] };
+    const tObj = fromRows([tRow])[0];
+    tObj._ratingAvg = ratingAvg;
+    tObj._ratingCount = ratingCount;
+    return { t: tObj, v: fromRows([vRow])[0] };
   });
 }
 

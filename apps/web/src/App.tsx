@@ -30,30 +30,13 @@ function NotificationBell() {
       {!data || data.items.length === 0 ? <div className="empty" style={{ padding: 28 }}><p>You’re all caught up.</p></div> : data.items.map((n) => <button key={n.id} className={`n ${n.readAt ? '' : 'unread'}`} onClick={() => open(n)}><div className="strong small">{n.title}</div>{n.body && <div className="small muted">{n.body}</div>}<div className="small muted" style={{ marginTop: 2 }}>{relativeTime(n.createdAt)}</div></button>)}</div></Dropdown></div>;
 }
 
-function AnnouncementBar() {
-  const { user } = useAuth();
-  const [items, setItems] = useState<Array<{ id: string; title: string; body: string }>>([]);
-  useEffect(() => {
-    api.announcements().then((d) => setItems(Array.isArray(d) ? d : [])).catch(() => setItems([]));
-  }, [user?.id]);
-  const top = items[0];
-  if (!top) return null;
-  return (
-    <div className="banner info"><div className="container">
-      <span className="row-sm"><span className="banner-dot" aria-hidden /><strong>{top.title}:</strong> {top.body}</span>
-      {user && <button className="btn btn-ghost btn-sm" onClick={async () => { await api.dismissAnnouncement(top.id).catch(() => undefined); setItems((x) => x.filter((i) => i.id !== top.id)); }}>Dismiss</button>}
-    </div></div>
-  );
-}
-
 function Layout() {
   const { user, logout } = useAuth(); const { config } = usePlatform(); const { t } = useI18n(); const nav = useNavigate(); const toast = useToast();
   const [sent, setSent] = useState(false); const [menuOpen, setMenuOpen] = useState(false);
   return (
     <>
       {user && !user.emailVerified && <div className="banner"><div className="container"><span>Please verify your email address to secure your account.</span>{sent ? <span>Verification email sent.</span> : <button className="btn btn-sm btn-secondary" onClick={async () => { try { await api.resendVerification(); setSent(true); } catch (e) { toast.error('Could not send', errMsg(e)); } }}>Resend email</button>}</div></div>}
-      {config.provisioningMode === 'sandbox' && <div className="banner info"><div className="container"><span className="row-sm"><span className="banner-dot" aria-hidden />Demo environment: repositories are simulated and payments run in test mode.</span></div></div>}
-      <AnnouncementBar />
+      {config.provisioningMode === 'sandbox' && <div className="banner info banner-slim"><div className="container"><span className="row-sm"><span className="banner-dot" aria-hidden />{t('banner.demo')}</span></div></div>}
       <header className="site-header"><div className="container">
         <Link to="/" aria-label={`${config.brand.name} home`} style={{ display: 'inline-flex', alignItems: 'center', flex: 'none' }}><Logo name={config.brand.name} size={22} /></Link>
         <nav className="site-nav" aria-label="Primary">{config.modules.marketplace && <><NavLink to="/" end>{t('nav.marketplace')}</NavLink><NavLink to="/templates" className="hide-sm">{t('nav.browseAll')}</NavLink>{user && <><NavLink to="/favorites" className="hide-sm">{t('nav.saved')}</NavLink><NavLink to="/projects">{t('nav.myProjects')}</NavLink></>}</>}<NavLink to="/plans" className="hide-sm">{t('nav.plans')}</NavLink><NavLink to="/help" className="hide-sm">{t('nav.help')}</NavLink><NavLink to="/about" className="hide-sm">{t('nav.about')}</NavLink>{user && config.modules.payments && <NavLink to="/billing" className="hide-sm">{t('nav.billing')}</NavLink>}</nav>
@@ -89,10 +72,10 @@ function Layout() {
               </div>
               <div className="row-sm small"><a href={COMPANY_INFO.phoneHref}>{COMPANY_INFO.phone}</a><span>·</span><a href={`mailto:${COMPANY_INFO.email}`}>{COMPANY_INFO.email}</a></div>
             </div>
-            <div className="footer-col"><h4>Company</h4><Link to="/about">About</Link><Link to="/about#contact">Contact us</Link><Link to="/plans">Plans & teams</Link><Link to="/help">Help centre</Link><a href={COMPANY_INFO.blogUrl} target="_blank" rel="noreferrer noopener">Blog</a></div>
-            <div className="footer-col"><h4>Products</h4>{COMPANY_INFO.products.map((p) => p.url ? <a key={p.name} href={p.url} target="_blank" rel="noreferrer noopener">{p.name}</a> : <Link key={p.name} to="/about">{p.name}</Link>)}</div>
-            <div className="footer-col"><h4>Legal</h4>{COMPANY_INFO.legal.map((l) => <a key={l.label} href={l.url} target="_blank" rel="noreferrer noopener">{l.label}</a>)}</div>
-            <div className="footer-col"><h4>Connect</h4>{COMPANY_INFO.socials.map((s) => <a key={s.label} href={s.url} target="_blank" rel="noreferrer noopener">{s.label}</a>)}</div>
+            <div className="footer-col"><h4>{t('footer.company')}</h4><Link to="/about">{t('nav.about')}</Link><Link to="/about#contact">{t('footer.contact')}</Link><Link to="/plans">{t('nav.plans')}</Link><Link to="/help">{t('footer.help')}</Link><a href={COMPANY_INFO.blogUrl} target="_blank" rel="noreferrer noopener">{t('footer.blog')}</a></div>
+            <div className="footer-col"><h4>{t('footer.products')}</h4>{COMPANY_INFO.products.map((p) => p.url ? <a key={p.name} href={p.url} target="_blank" rel="noreferrer noopener">{p.name}</a> : <Link key={p.name} to="/about">{p.name}</Link>)}</div>
+            <div className="footer-col"><h4>{t('footer.legal')}</h4>{COMPANY_INFO.legal.map((l) => <a key={l.label} href={l.url} target="_blank" rel="noreferrer noopener">{l.label}</a>)}</div>
+            <div className="footer-col"><h4>{t('footer.connect')}</h4>{COMPANY_INFO.socials.map((s) => <a key={s.label} href={s.url} target="_blank" rel="noreferrer noopener">{s.label}</a>)}</div>
           </div>
           <div className="footer-bottom row-between wrap">
             <span>© {new Date().getFullYear()} {COMPANY_INFO.legalName} · Reg. {COMPANY_INFO.registrationNumber}</span>
@@ -101,11 +84,11 @@ function Layout() {
         </div>
       </footer>
       <nav className="mobile-tabbar" aria-label="Bottom navigation">
-        <NavLink to="/" end><Compass size={18} /><span>Explore</span></NavLink>
-        <NavLink to={user ? '/favorites' : '/templates'}><Heart size={18} /><span>{user ? t('nav.saved') : 'Browse'}</span></NavLink>
-        <NavLink to="/projects"><FolderGit2 size={18} /><span>Projects</span></NavLink>
+        <NavLink to="/" end><Compass size={18} /><span>{t('mobile.explore')}</span></NavLink>
+        <NavLink to={user ? '/favorites' : '/templates'}><Heart size={18} /><span>{user ? t('nav.saved') : t('mobile.browse')}</span></NavLink>
+        <NavLink to="/projects"><FolderGit2 size={18} /><span>{t('mobile.projects')}</span></NavLink>
         <NavLink to="/help"><LifeBuoy size={18} /><span>{t('nav.help')}</span></NavLink>
-        <NavLink to={user ? '/account' : '/login'}><UserRound size={18} /><span>{user ? 'Account' : t('nav.signIn')}</span></NavLink>
+        <NavLink to={user ? '/account' : '/login'}><UserRound size={18} /><span>{user ? t('mobile.account') : t('nav.signIn')}</span></NavLink>
       </nav>
     </>
   );

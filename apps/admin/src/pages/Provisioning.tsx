@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { RotateCcw, Workflow, XCircle } from 'lucide-react';
 import { relativeTime } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
@@ -7,7 +8,10 @@ import { Alert, Badge, Button, Card, DataTable, EmptyState, ErrorState, KeyValue
 import { api, errMsg } from '../api';
 
 export function ProvisioningPage() {
-  const { can } = useAuth(); const toast = useToast(); const [status, setStatus] = useState(''); const [page, setPage] = useState(1); const [open, setOpen] = useState<ProvisioningJob | null>(null);
+  const { can } = useAuth(); const toast = useToast(); const [sp, setSp] = useSearchParams();
+  const status = sp.get('status') ?? '';
+  const setStatus = (s: string) => { const n = new URLSearchParams(sp); if (s) n.set('status', s); else n.delete('status'); setSp(n, { replace: true }); };
+  const [page, setPage] = useState(1); const [open, setOpen] = useState<ProvisioningJob | null>(null);
   const sum = useAsync(() => api.provisioningSummary(), []); const list = useAsync(() => api.provisioning({ status, page }), [status, page]);
   const active = (list.data?.data ?? []).some((j) => ['queued', 'running'].includes(j.status));
   usePolling(() => { list.reload(); sum.reload(); }, active, 2000);

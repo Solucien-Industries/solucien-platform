@@ -3,11 +3,12 @@ import { Check, Plus, Trash2, Users } from 'lucide-react';
 import { formatDate, formatMoney } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
 import type { TeamDto } from '@solucien/types';
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Modal, PageHeader, PageLoading, SelectField, StatusBadge, TextField, useAsync, useToast } from '@solucien/ui';
+import { Alert, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Modal, PageHeader, PageLoading, SelectField, StatusBadge, TextField, useAsync, useI18n, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
 
 export function PlansAndTeamsPage() {
   const { user } = useAuth();
+  const { t } = useI18n();
   const toast = useToast();
   const plans = useAsync(() => api.plans(), []);
   const subs = useAsync(() => (user ? api.subscriptions() : Promise.resolve([])), [user?.id]);
@@ -38,27 +39,33 @@ export function PlansAndTeamsPage() {
 
   return (
     <div className="container page"><div className="stack-lg">
-      <PageHeader title="Plans & team workspaces" description="Unlock the full template catalogue on a monthly plan and share projects across seats." />
+      <PageHeader title={t('plans.title')} description={t('plans.desc')} />
       <div className="grid grid-2">
-        {(plans.data ?? []).map((p) => (
-          <Card key={p.id} pad><div className="stack">
-            <div className="row-between"><h3>{p.name}</h3><Badge plain>{p.includedSeats} seat{p.includedSeats === 1 ? '' : 's'}</Badge></div>
-            <div className="price">{formatMoney(p.priceMinor, p.currency)}<span className="small muted" style={{ fontWeight: 400 }}> / {p.interval}</span></div>
-            <p className="text-2 small">{p.description}</p>
-            <ul className="stack-sm" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              <li className="row-sm small"><Check size={14} color="var(--success)" />Full access to all paid and free templates</li>
-              <li className="row-sm small"><Check size={14} color="var(--success)" />Version upgrade pull requests</li>
-              {p.seatPriceMinor > 0 && <li className="row-sm small"><Check size={14} color="var(--success)" />Extra seats at {formatMoney(p.seatPriceMinor, p.currency)} / {p.interval}</li>}
-            </ul>
-            <Button variant="primary" loading={busy === p.id} disabled={!user} onClick={() => subscribe(p.id, p.includedSeats)}>
-              {user ? `Start ${p.name}` : 'Sign in to subscribe'}
-            </Button>
-          </div></Card>
-        ))}
+        {(plans.data ?? []).map((p) => {
+          const popular = p.slug === 'team-workspace' || p.includedSeats > 1;
+          return (
+            <Card key={p.id} pad className={`plan-card${popular ? ' plan-featured' : ''}`}><div className="stack">
+              <div className="row-between">
+                <div className="row-sm"><h3>{p.name}</h3>{popular && <span className="pill-popular">{t('plans.popular')}</span>}</div>
+                <Badge plain>{p.includedSeats} seat{p.includedSeats === 1 ? '' : 's'}</Badge>
+              </div>
+              <div className="price">{formatMoney(p.priceMinor, p.currency)}<span className="small muted" style={{ fontWeight: 400 }}> / {p.interval}</span></div>
+              <p className="text-2 small">{p.description}</p>
+              <ul className="stack-sm" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                <li className="row-sm small"><Check size={14} color="var(--success)" />Full access to all paid and free templates</li>
+                <li className="row-sm small"><Check size={14} color="var(--success)" />Version upgrade pull requests</li>
+                {p.seatPriceMinor > 0 && <li className="row-sm small"><Check size={14} color="var(--success)" />Extra seats at {formatMoney(p.seatPriceMinor, p.currency)} / {p.interval}</li>}
+              </ul>
+              <Button variant={popular ? 'primary' : 'secondary'} loading={busy === p.id} disabled={!user} onClick={() => subscribe(p.id, p.includedSeats)}>
+                {user ? `Start ${p.name}` : t('plans.signInSub')}
+              </Button>
+            </div></Card>
+          );
+        })}
       </div>
 
       {user && (subs.data?.length ?? 0) > 0 && (
-        <Card><CardHeader title="Active subscriptions" /><div className="card-body stack-sm">
+        <Card><CardHeader title={t('plans.activeSubs')} /><div className="card-body stack-sm">
           {subs.data!.map((s) => (
             <div key={s.id} className="row-between wrap" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
               <div>
@@ -74,7 +81,7 @@ export function PlansAndTeamsPage() {
       )}
 
       {user && (
-        <Card><CardHeader title="Team workspaces" description="Organise projects and collaborate across your organisation." />
+        <Card><CardHeader title={t('plans.teamsTitle')} description={t('plans.teamsDesc')} />
           <div className="card-body stack">
             <div className="row">
               <TextField placeholder="New workspace name, e.g. Solucien Engineering" value={newTeam} onChange={(e) => setNewTeam(e.target.value)} />

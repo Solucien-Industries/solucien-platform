@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Boxes, Plus } from 'lucide-react';
 import { relativeTime, titleCase } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
@@ -12,7 +12,10 @@ const STATUSES = ['draft', 'in_review', 'approved', 'published', 'deprecated', '
 
 export function TemplatesPage() {
   const nav = useNavigate(); const { can } = useAuth(); const { config } = usePlatform(); const toast = useToast();
-  const [status, setStatus] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const dq = useDebounced(q);
+  const [sp, setSp] = useSearchParams();
+  const status = sp.get('status') ?? '';
+  const setStatus = (s: string) => { const n = new URLSearchParams(sp); if (s) n.set('status', s); else n.delete('status'); setSp(n, { replace: true }); };
+  const [q, setQ] = useState(''); const [page, setPage] = useState(1); const dq = useDebounced(q);
   const overview = useAsync(() => api.templateOverview(), []);
   const list = useAsync(() => api.adminTemplates({ status, q: dq, page }), [status, dq, page]);
   const [creating, setCreating] = useState(false); const [name, setName] = useState(''); const [category, setCategory] = useState(config.categories[0] ?? ''); const [busy, setBusy] = useState(false);

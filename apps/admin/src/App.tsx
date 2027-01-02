@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BadgePercent, Boxes, CreditCard, FolderGit2, GitBranch, History, Layers, LayoutDashboard, LifeBuoy, LogOut, Menu, MessageSquare, Search, Settings2, ShieldCheck, Users as UsersIcon, Workflow } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Activity, BadgePercent, Bell, Boxes, CornerDownLeft, CreditCard, FolderGit2, GitBranch, History, Layers, LayoutDashboard, LifeBuoy, LogOut, Menu, MessageSquare, Palette, Search, Settings2, ShieldCheck, Users as UsersIcon, Workflow } from 'lucide-react';
 import { useAuth } from '@solucien/auth/react';
 import type { ModuleId } from '@solucien/config';
 import type { MfaSetupResult } from '@solucien/types';
-import { Alert, Avatar, Button, Logo, Modal, PageLoading, TextField, ThemeToggle, useAsync, useToast } from '@solucien/ui';
+import { Alert, Avatar, Button, LocaleToggle, Logo, Modal, PageLoading, TextField, useAsync, useDebounced, useToast } from '@solucien/ui';
 import { api, errMsg } from './api';
 import { usePlatform } from './platform';
 import { LoginPage } from './pages/Login';
@@ -20,30 +21,34 @@ import { SettingsPage } from './pages/Settings';
 import { AuditPage } from './pages/Audit';
 import { LeadsPage, MonitoringPage, SubscriptionsAdminPage, SupportAdminPage } from './pages/Growth';
 
+type GlassStyle = 'ocean' | 'solucien' | 'midnight';
+const GLASS_ORDER: GlassStyle[] = ['ocean', 'solucien', 'midnight'];
+const GLASS_LABELS: Record<GlassStyle, string> = { ocean: 'Ocean Glass', solucien: 'Solucien Glass', midnight: 'Midnight Glass' };
+
 interface NavDef { to: string; label: string; icon: ReactNode; perm: string; module?: ModuleId; badgeKey?: 'review' | 'failed' | 'leads' | 'tickets' }
 const NAV: Array<{ section: string; items: NavDef[] }> = [
-  { section: 'Overview', items: [
-    { to: '/', label: 'Dashboard', icon: <LayoutDashboard size={18} />, perm: 'dashboard.view' },
-    { to: '/monitoring', label: 'Monitoring & funnel', icon: <Activity size={18} />, perm: 'dashboard.view' },
+  { section: 'Dashboard', items: [
+    { to: '/', label: 'Dashboard', icon: <LayoutDashboard size={17} />, perm: 'dashboard.view' },
+    { to: '/monitoring', label: 'Monitoring & funnel', icon: <Activity size={17} />, perm: 'dashboard.view' },
   ] },
   { section: 'Marketplace', items: [
-    { to: '/templates', label: 'Templates', icon: <Boxes size={18} />, perm: 'template.view', module: 'marketplace', badgeKey: 'review' },
-    { to: '/provisioning', label: 'Provisioning', icon: <Workflow size={18} />, perm: 'template.view_provisioning', module: 'marketplace', badgeKey: 'failed' },
-    { to: '/sources', label: 'Sources & GitHub', icon: <GitBranch size={18} />, perm: 'template.view', module: 'marketplace' },
-    { to: '/projects', label: 'Customer projects', icon: <FolderGit2 size={18} />, perm: 'project.support_view', module: 'marketplace' },
+    { to: '/templates', label: 'Templates', icon: <Boxes size={17} />, perm: 'template.view', module: 'marketplace', badgeKey: 'review' },
+    { to: '/provisioning', label: 'Provisioning', icon: <Workflow size={17} />, perm: 'template.view_provisioning', module: 'marketplace', badgeKey: 'failed' },
+    { to: '/sources', label: 'Sources & GitHub', icon: <GitBranch size={17} />, perm: 'template.view', module: 'marketplace' },
+    { to: '/projects', label: 'Customer projects', icon: <FolderGit2 size={17} />, perm: 'project.support_view', module: 'marketplace' },
   ] },
   { section: 'Commerce', items: [
-    { to: '/payments', label: 'Payments', icon: <CreditCard size={18} />, perm: 'payment.view', module: 'payments' },
-    { to: '/subscriptions', label: 'Subscriptions', icon: <Layers size={18} />, perm: 'subscription.view' },
-    { to: '/promotions', label: 'Promotions', icon: <BadgePercent size={18} />, perm: 'promotion.view', module: 'promotions' },
-    { to: '/leads', label: 'Sales leads', icon: <MessageSquare size={18} />, perm: 'lead.view', badgeKey: 'leads' },
+    { to: '/payments', label: 'Payments', icon: <CreditCard size={17} />, perm: 'payment.view', module: 'payments' },
+    { to: '/subscriptions', label: 'Subscriptions', icon: <Layers size={17} />, perm: 'subscription.view' },
+    { to: '/promotions', label: 'Promotions', icon: <BadgePercent size={17} />, perm: 'promotion.view', module: 'promotions' },
+    { to: '/leads', label: 'Sales leads', icon: <MessageSquare size={17} />, perm: 'lead.view', badgeKey: 'leads' },
   ] },
-  { section: 'Administration', items: [
-    { to: '/support', label: 'Support & notices', icon: <LifeBuoy size={18} />, perm: 'support.view', badgeKey: 'tickets' },
-    { to: '/users', label: 'Users', icon: <UsersIcon size={18} />, perm: 'user.view' },
-    { to: '/roles', label: 'Roles & permissions', icon: <ShieldCheck size={18} />, perm: 'role.view' },
-    { to: '/settings', label: 'Platform settings', icon: <Settings2 size={18} />, perm: 'config.view' },
-    { to: '/audit', label: 'Audit log', icon: <History size={18} />, perm: 'audit.view' },
+  { section: 'System', items: [
+    { to: '/support', label: 'Support & notices', icon: <LifeBuoy size={17} />, perm: 'support.view', badgeKey: 'tickets' },
+    { to: '/users', label: 'Users', icon: <UsersIcon size={17} />, perm: 'user.view' },
+    { to: '/roles', label: 'Roles & permissions', icon: <ShieldCheck size={17} />, perm: 'role.view' },
+    { to: '/settings', label: 'Platform settings', icon: <Settings2 size={17} />, perm: 'config.view' },
+    { to: '/audit', label: 'Audit log', icon: <History size={17} />, perm: 'audit.view' },
   ] },
 ];
 
@@ -85,38 +90,251 @@ function StaffMfaModal({ open, onClose }: { open: boolean; onClose: () => void }
   );
 }
 
-function QuickJump({ open, onClose, items, onOpenMfa }: { open: boolean; onClose: () => void; items: NavDef[]; onOpenMfa: () => void }) {
+interface CmdItem {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  icon: ReactNode;
+  badge?: number;
+  run: () => void;
+}
+
+function QuickJump({
+  open,
+  onClose,
+  sections,
+  counts,
+  glassLabel,
+  onCycleGlass,
+  onOpenMfa,
+  onLogout,
+}: {
+  open: boolean;
+  onClose: () => void;
+  sections: Array<{ section: string; items: NavDef[] }>;
+  counts: { review: number; failed: number; leads: number; tickets: number };
+  glassLabel: string;
+  onCycleGlass: () => void;
+  onOpenMfa: () => void;
+  onLogout: () => void;
+}) {
   const nav = useNavigate();
+  const { can } = useAuth();
   const [q, setQ] = useState('');
-  useEffect(() => { if (open) setQ(''); }, [open]);
+  const dq = useDebounced(q, 200);
+  const [active, setActive] = useState(0);
+  const [entities, setEntities] = useState<CmdItem[]>([]);
+  const [searching, setSearching] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const term = dq.trim();
+    if (!open || term.length < 2) { setEntities([]); setSearching(false); return; }
+    let cancelled = false;
+    setSearching(true);
+    Promise.all([
+      can('template.view') ? api.adminTemplates({ q: term, page: 1 }).catch(() => null) : Promise.resolve(null),
+      can('user.view') ? api.users({ q: term, page: 1 }).catch(() => null) : Promise.resolve(null),
+      can('project.support_view') ? api.adminProjects({ q: term, page: 1 }).catch(() => null) : Promise.resolve(null),
+    ]).then(([tpls, usrs, prjs]) => {
+      if (cancelled) return;
+      const out: CmdItem[] = [];
+      for (const tpl of (tpls?.data ?? []).slice(0, 4)) {
+        out.push({ id: `tpl:${tpl.id}`, group: 'Templates', label: tpl.name, hint: tpl.status.replace('_', ' '), icon: <Boxes size={16} />, run: () => { nav(`/templates/${tpl.id}`); onClose(); } });
+      }
+      for (const u of (usrs?.data ?? []).slice(0, 4)) {
+        out.push({ id: `usr:${u.id}`, group: 'Users', label: u.name || u.email, hint: u.email, icon: <UsersIcon size={16} />, run: () => { nav('/users'); onClose(); } });
+      }
+      for (const p of (prjs?.data ?? []).slice(0, 4)) {
+        out.push({ id: `prj:${p.id}`, group: 'Projects', label: p.name, hint: p.status, icon: <FolderGit2 size={16} />, run: () => { nav('/projects'); onClose(); } });
+      }
+      setEntities(out);
+      setSearching(false);
+    });
+    return () => { cancelled = true; };
+  }, [open, dq]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const allCommands = useMemo<CmdItem[]>(() => {
+    const pageCmds: CmdItem[] = sections.flatMap((s) =>
+      s.items.map((i) => ({
+        id: `nav:${i.to}`,
+        group: s.section,
+        label: i.label,
+        hint: i.to,
+        icon: i.icon,
+        badge: i.badgeKey ? counts[i.badgeKey] : 0,
+        run: () => { nav(i.to); onClose(); },
+      })),
+    );
+    const actionCmds: CmdItem[] = [
+      { id: 'act:theme', group: 'Quick actions', label: 'Switch dashboard theme', hint: glassLabel, icon: <Palette size={16} />, run: () => { onCycleGlass(); } },
+      { id: 'act:mfa', group: 'Quick actions', label: 'My security & two-factor sign-in', hint: '2FA', icon: <ShieldCheck size={16} />, run: () => { onClose(); onOpenMfa(); } },
+      { id: 'act:logout', group: 'Quick actions', label: 'Sign out', hint: 'End session', icon: <LogOut size={16} />, run: () => { onClose(); onLogout(); } },
+    ];
+    return [...pageCmds, ...actionCmds];
+  }, [sections, counts, glassLabel, nav, onClose, onCycleGlass, onOpenMfa, onLogout]);
+
+  const filtered = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    if (!term) return allCommands;
+    const base = allCommands.filter(
+      (c) =>
+        c.label.toLowerCase().includes(term) ||
+        c.group.toLowerCase().includes(term) ||
+        (c.hint ?? '').toLowerCase().includes(term),
+    );
+    return [...entities, ...base];
+  }, [allCommands, entities, q]);
+
+  const grouped = useMemo(() => {
+    const groups: Array<{ name: string; items: Array<{ item: CmdItem; flatIdx: number }> }> = [];
+    const map = new Map<string, Array<{ item: CmdItem; flatIdx: number }>>();
+    filtered.forEach((item, flatIdx) => {
+      let arr = map.get(item.group);
+      if (!arr) { arr = []; map.set(item.group, arr); groups.push({ name: item.group, items: arr }); }
+      arr.push({ item, flatIdx });
+    });
+    return groups;
+  }, [filtered]);
+
+  useEffect(() => {
+    if (!open) return;
+    setQ('');
+    setActive(0);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => { clearTimeout(focusTimer); document.body.style.overflow = prevOverflow; };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    setActive(0);
+  }, [q, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${active}"]`);
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => (filtered.length ? (i + 1) % filtered.length : 0)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => (filtered.length ? (i - 1 + filtered.length) % filtered.length : 0)); }
+      else if (e.key === 'Enter' && filtered[active]) { e.preventDefault(); filtered[active]!.run(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, filtered, active, onClose]);
+
   if (!open) return null;
-  const term = q.trim().toLowerCase();
-  const filtered = items.filter((i) => !term || i.label.toLowerCase().includes(term) || i.to.toLowerCase().includes(term));
-  return (
-    <Modal open onClose={onClose} title="Quick jump" footer={<Button onClick={onClose}>Close</Button>}>
-      <div className="stack">
-        <TextField placeholder="Jump to a section…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        <div className="stack-sm" style={{ maxHeight: 280, overflowY: 'auto' }}>
-          {filtered.map((i) => (
-            <button key={i.to} type="button" className="btn btn-ghost" style={{ justifyContent: 'flex-start' }} onClick={() => { nav(i.to); onClose(); }}>{i.icon}{i.label}</button>
-          ))}
-          <button type="button" className="btn btn-ghost" style={{ justifyContent: 'flex-start' }} onClick={() => { onClose(); onOpenMfa(); }}><ShieldCheck size={18} />My security & 2FA</button>
+  return createPortal(
+    <div
+      className="v2-cmd-overlay"
+      role="presentation"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="v2-cmd-panel" role="dialog" aria-modal="true" aria-label="Quick jump">
+        <div className="v2-cmd-search">
+          <Search size={17} className="v2-cmd-search-icon" aria-hidden />
+          <input
+            ref={inputRef}
+            type="text"
+            className="v2-cmd-input"
+            placeholder="Jump to a page, action, or setting…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Search commands"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="button" className="v2-cmd-esc" onClick={onClose} aria-label="Close quick jump">Esc</button>
+        </div>
+
+        <div className="v2-cmd-list" ref={listRef} role="listbox" aria-label="Commands">
+          {grouped.length === 0 ? (
+            <div className="v2-cmd-empty">
+              <Search size={18} aria-hidden />
+              <div>No matching pages or actions for “{q}”.</div>
+            </div>
+          ) : (
+            grouped.map((g) => (
+              <div key={g.name} className="v2-cmd-group">
+                <div className="v2-cmd-group-label">{g.name}</div>
+                {g.items.map(({ item, flatIdx }) => {
+                  const isActive = flatIdx === active;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      data-cmd-idx={flatIdx}
+                      className={`v2-cmd-item${isActive ? ' active' : ''}`}
+                      onMouseEnter={() => setActive(flatIdx)}
+                      onClick={item.run}
+                    >
+                      <span className="v2-cmd-icon">{item.icon}</span>
+                      <span className="v2-cmd-label truncate">{item.label}</span>
+                      {(item.badge ?? 0) > 0 && <span className="v2-cmd-badge">{item.badge! > 99 ? '99+' : item.badge}</span>}
+                      {item.hint && <span className="v2-cmd-hint mono">{item.hint}</span>}
+                      {isActive && <span className="v2-cmd-enter" aria-hidden><CornerDownLeft size={13} /></span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="v2-cmd-footer">
+          <div className="v2-cmd-keys">
+            <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+            <span><kbd>↵</kbd> Open</span>
+            <span><kbd>Esc</kbd> Close</span>
+          </div>
+          <span className="mono">{searching ? 'Searching…' : `${filtered.length} result${filtered.length === 1 ? '' : 's'}`}</span>
         </div>
       </div>
-    </Modal>
+    </div>,
+    document.body,
   );
 }
 
 function Shell() {
   const { user, can, logout, loading } = useAuth(); const { config } = usePlatform(); const loc = useLocation(); const nav = useNavigate();
-  const [open, setOpen] = useState(false); const [jumpOpen, setJumpOpen] = useState(false); const [mfaOpen, setMfaOpen] = useState(false);
-  const [counts, setCounts] = useState<{ review: number; failed: number; leads: number; tickets: number }>({ review: 0, failed: 0, leads: 0, tickets: 0 });
+  const toast = useToast();
+  const [open, setOpen] = useState(false); const [jumpOpen, setJumpOpen] = useState(false); const [mfaOpen, setMfaOpen] = useState(false); const [bellOpen, setBellOpen] = useState(false);
+  const [glass, setGlass] = useState<GlassStyle>(() => {
+    try { const s = localStorage.getItem('sl-admin-glass'); if (s === 'ocean' || s === 'solucien' || s === 'midnight') return s; } catch { /* ignore */ }
+    return 'ocean';
+  });
+  const [counts, setCounts] = useState<{ review: number; failed: number; leads: number; tickets: number; pub: number; totalTpl: number }>({ review: 0, failed: 0, leads: 0, tickets: 0, pub: 0, totalTpl: 0 });
+
+  const cycleGlass = () => {
+    const next = GLASS_ORDER[(GLASS_ORDER.indexOf(glass) + 1) % GLASS_ORDER.length]!;
+    setGlass(next);
+    try { localStorage.setItem('sl-admin-glass', next); } catch { /* ignore */ }
+    toast.info('Theme updated', GLASS_LABELS[next]);
+  };
+
+  useEffect(() => {
+    document.documentElement.dataset.adminGlass = glass;
+    return () => { delete document.documentElement.dataset.adminGlass; };
+  }, [glass]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setJumpOpen((v) => !v); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => { setBellOpen(false); }, [loc.pathname]);
 
   useEffect(() => {
     if (!user || !can('admin.access')) return;
@@ -128,11 +346,15 @@ function Shell() {
       can('support.view') ? api.adminTickets({ status: 'open' }).catch(() => null) : Promise.resolve(null),
     ]).then(([dash, prov, lds, tkts]) => {
       if (!active) return;
+      const tplCounts = (dash?.templates ?? {}) as Record<string, number>;
+      const totalTpl = Object.values(tplCounts).reduce((a, b) => a + Number(b || 0), 0);
       setCounts({
-        review: dash?.templates?.in_review ?? 0,
+        review: tplCounts.in_review ?? 0,
         failed: prov?.failed ?? 0,
         leads: Array.isArray(lds) ? lds.length : 0,
         tickets: tkts?.meta?.total ?? 0,
+        pub: tplCounts.published ?? 0,
+        totalTpl,
       });
     });
     return () => { active = false; };
@@ -141,19 +363,43 @@ function Shell() {
   if (loading) return <div style={{ padding: 40 }}><PageLoading /></div>;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (!can('admin.access')) return <div style={{ padding: 40, maxWidth: 520, margin: '0 auto' }}><Alert tone="warning" title="Your account cannot access the admin panel" action={<Button size="sm" onClick={() => void logout()}>Sign out</Button>}>Ask a super admin to assign you an administrative role.</Alert></div>;
+
   const visible = NAV.map((s) => ({ ...s, items: s.items.filter((i) => can(i.perm) && (!i.module || config.modules[i.module])) })).filter((s) => s.items.length);
   const flatItems = visible.flatMap((s) => s.items);
   const firstAllowed = flatItems[0]?.to ?? '/';
+  const totalAlerts = counts.review + counts.failed + counts.leads + counts.tickets;
+  const pubPct = counts.totalTpl > 0 ? Math.round((counts.pub / counts.totalTpl) * 100) : 0;
+
   return (
-    <div className="shell">
+    <div className="shell" data-admin-glass={glass}>
       <div className={`scrim ${open ? 'open' : ''}`} onClick={() => setOpen(false)} />
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Primary">
-        <Logo name={config.brand.name} />
-        {visible.map((s) => <div key={s.section}><div className="nav-section">{s.section}</div>{s.items.map((i) => {
-          const badge = i.badgeKey ? counts[i.badgeKey] : 0;
-          return <NavLink key={i.to} to={i.to} end={i.to === '/'} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={() => setOpen(false)}>{i.icon}<span className="truncate">{i.label}</span>{badge > 0 && <span className="nav-count">{badge > 99 ? '99+' : badge}</span>}</NavLink>;
-        })}</div>)}
+        <div className="sidebar-head">
+          <Logo name={config.brand.name} />
+          <div className="sidebar-sub">Control center · {config.environment}</div>
+        </div>
+        {visible.map((s) => (
+          <div key={s.section}>
+            <div className="nav-section">{s.section}</div>
+            {s.items.map((i) => {
+              const badge = i.badgeKey ? counts[i.badgeKey] : 0;
+              return (
+                <NavLink key={i.to} to={i.to} end={i.to === '/'} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`} onClick={() => setOpen(false)}>
+                  {i.icon}
+                  <span className="truncate">{i.label}</span>
+                  {badge > 0 && <span className="nav-count">{badge > 99 ? '99+' : badge}</span>}
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
         <div className="sidebar-footer">
+          {counts.totalTpl > 0 && (
+            <div className="sidebar-meter">
+              <div className="sidebar-meter-row"><span>Published</span><strong className="tabular">{counts.pub} of {counts.totalTpl}</strong></div>
+              <div className="sidebar-meter-track"><div className="sidebar-meter-fill" style={{ width: `${pubPct}%` }} /></div>
+            </div>
+          )}
           <button type="button" className="sidebar-user-btn" onClick={() => setMfaOpen(true)} title="Manage two-factor security">
             <Avatar name={user.name} />
             <div className="grow truncate"><div className="truncate strong">{user.name}</div><small className="truncate">{user.role.replace('_', ' ')} · 2FA</small></div>
@@ -162,19 +408,59 @@ function Shell() {
       </aside>
       <div className="main">
         <header className="topbar">
-          <div className="row">
+          <div className="row" style={{ flex: 1, minWidth: 0, gap: 10 }}>
             <Button variant="ghost" icon className="menu-toggle" aria-label="Open navigation" onClick={() => setOpen(true)}><Menu size={18} /></Button>
-            <span className="muted small row-sm mono"><span className={`env-dot ${config.provisioningMode === 'sandbox' ? 'sandbox' : ''}`} aria-hidden />{config.environment === 'production' ? 'production' : config.environment}{config.provisioningMode === 'sandbox' && ' · sandbox'}</span>
+            <button type="button" className="v2-search-pill" onClick={() => setJumpOpen(true)}>
+              <Search size={15} />
+              <span>Search templates, users, jobs, audit…</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <span className="v2-env-chip"><span className={`env-dot ${config.provisioningMode === 'sandbox' ? 'sandbox' : ''}`} aria-hidden />{config.provisioningMode}</span>
           </div>
-          <div className="row-sm">
-            <button type="button" className="quick-jump-btn" onClick={() => setJumpOpen(true)}><Search size={13} /><span>Jump…</span><kbd>Ctrl K</kbd></button>
-            <ThemeToggle />
-            <Button variant="ghost" onClick={async () => { await logout(); nav('/login'); }}><LogOut size={16} />Sign out</Button>
+          <div className="v2-top-actions">
+            <div className="v2-top-locale"><LocaleToggle /></div>
+            <button type="button" className="v2-icon-pill" aria-label={`Switch theme (${GLASS_LABELS[glass]})`} title={`Theme: ${GLASS_LABELS[glass]} — click to switch`} onClick={cycleGlass}>
+              <Palette size={16} />
+            </button>
+            <div className="v2-bell-wrap">
+              <button type="button" className="v2-icon-pill bright" aria-label="Attention queues" onClick={() => setBellOpen((v) => !v)}>
+                <Bell size={16} />
+                {totalAlerts > 0 && <span className="v2-bell-dot">{totalAlerts > 9 ? '9+' : totalAlerts}</span>}
+              </button>
+              {bellOpen && (
+                <div className="v2-bell-pop stack-sm">
+                  <div className="row-between" style={{ padding: '2px 4px 6px', borderBottom: '1px solid var(--border)' }}>
+                    <strong className="small">Needs attention</strong>
+                    <span className="small muted tabular">{totalAlerts} total</span>
+                  </div>
+                  {can('template.view') && <Link to="/templates?status=in_review" className="v2-bell-item"><span>Awaiting review</span><strong className="mono">{counts.review}</strong></Link>}
+                  {can('template.view_provisioning') && <Link to="/provisioning?status=failed" className="v2-bell-item"><span>Failed jobs</span><strong className="mono">{counts.failed}</strong></Link>}
+                  {can('lead.view') && <Link to="/leads?status=new" className="v2-bell-item"><span>New sales leads</span><strong className="mono">{counts.leads}</strong></Link>}
+                  {can('support.view') && <Link to="/support?status=open" className="v2-bell-item"><span>Open tickets</span><strong className="mono">{counts.tickets}</strong></Link>}
+                </div>
+              )}
+            </div>
+            <button type="button" className="v2-top-user" onClick={() => setMfaOpen(true)} title="Manage two-factor security">
+              <Avatar name={user.name} />
+              <div className="v2-top-user-meta"><strong>{user.name}</strong><small>{user.role.replace('_', ' ')}</small></div>
+            </button>
+            <button type="button" className="v2-icon-pill" aria-label="Sign out" title="Sign out" onClick={async () => { await logout(); nav('/login'); }}>
+              <LogOut size={15} />
+            </button>
           </div>
         </header>
         <main className="content" id="main"><Outlet context={{ firstAllowed }} /></main>
       </div>
-      <QuickJump open={jumpOpen} onClose={() => setJumpOpen(false)} items={flatItems} onOpenMfa={() => setMfaOpen(true)} />
+      <QuickJump
+        open={jumpOpen}
+        onClose={() => setJumpOpen(false)}
+        sections={visible}
+        counts={counts}
+        glassLabel={GLASS_LABELS[glass]}
+        onCycleGlass={cycleGlass}
+        onOpenMfa={() => setMfaOpen(true)}
+        onLogout={() => { void logout().then(() => nav('/login')); }}
+      />
       <StaffMfaModal open={mfaOpen} onClose={() => setMfaOpen(false)} />
     </div>
   );

@@ -49,6 +49,7 @@ export interface TemplateCard {
   thumbnailAssetId: string | null; thumbnailStyle: string; accent: string; access: AccessModel; priceCents: number; currency: string;
   complexity: Complexity; version: string | null; publishedAt: string | null; featured: boolean;
   sourceOrg?: string | null; sourceRepo?: string | null; docsUrl?: string | null;
+  ratingAverage?: number | null; ratingCount?: number;
 }
 export interface TemplateDetail extends TemplateCard {
   description: string; requirements: string[]; screens: string[]; integrations: IntegrationInfo[]; limitations: string;

@@ -164,7 +164,7 @@ export class ApiClient {
   sandboxComplete(ref: string, outcome: 'success' | 'failure') { return this.send<{ status: string; orderId: string }>('POST', `/payments/sandbox/${ref}/complete`, { outcome }); }
 
   // ----- admin -----
-  dashboard() { return this.get<T.DashboardStats>('/admin/dashboard'); }
+  dashboard(days?: number) { return this.get<T.DashboardStats>('/admin/dashboard', days ? { days } : undefined); }
   users(q?: { q?: string; role?: string; page?: number }) { return this.list<T.AdminUser>('/admin/users', q); }
   updateUser(id: string, patch: { role?: string; status?: string }) { return this.send<T.AdminUser>('PATCH', `/admin/users/${id}`, patch); }
   roles() { return this.get<{ roles: T.RoleDto[]; permissions: Array<{ id: string; description: string }> }>('/admin/roles'); }

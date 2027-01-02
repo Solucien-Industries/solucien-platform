@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowUpRight, Mail, MapPin, Phone } from 'lucide-react';
 import { COMPANY_INFO } from '@solucien/config';
-import { Alert, Badge, Button, Card, CardHeader, PageHeader, SelectField, TextAreaField, TextField, useToast } from '@solucien/ui';
+import { Alert, Badge, Button, Card, CardHeader, SelectField, TextAreaField, TextField, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
 
 export function CompanyPage() {
@@ -34,12 +34,20 @@ export function CompanyPage() {
   };
 
   return (
-    <div className="container page"><div className="stack-lg">
-      <PageHeader
-        title="Solucien Industries"
-        description={COMPANY_INFO.summary}
-        actions={<a className="btn btn-secondary" href={COMPANY_INFO.websiteUrl} target="_blank" rel="noreferrer noopener">Visit solucien.co.za<ArrowUpRight size={14} /></a>}
-      />
+    <>
+      <section className="company-hero">
+        <div className="container">
+          <div className="hero-eyebrow">{COMPANY_INFO.legalName} · Reg. {COMPANY_INFO.registrationNumber}</div>
+          <div className="row-between wrap" style={{ alignItems: 'flex-end', gap: 16 }}>
+            <div>
+              <h1>Engineering resilient digital platforms.</h1>
+              <p>{COMPANY_INFO.summary}</p>
+            </div>
+            <a className="btn btn-secondary" href={COMPANY_INFO.websiteUrl} target="_blank" rel="noreferrer noopener">Visit solucien.co.za<ArrowUpRight size={14} /></a>
+          </div>
+        </div>
+      </section>
+      <div className="container page" style={{ paddingTop: 36 }}><div className="stack-lg">
 
       <div className="grid grid-3">
         {COMPANY_INFO.services.map((s) => (
@@ -111,5 +119,6 @@ export function CompanyPage() {
         </div>
       </div>
     </div></div>
+    </>
   );
 }
