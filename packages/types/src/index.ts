@@ -205,3 +205,26 @@ export interface ApiKeyDto { id: string; name: string; keyPrefix: string; scopes
 export interface CreatedApiKey extends ApiKeyDto { key: string }
 export interface OutboundWebhookDto { id: string; url: string; events: string[]; active: boolean; failureCount: number; lastDeliveryAt: string | null; createdAt: string }
 export interface WebhookDeliveryDto { id: string; webhookId: string; eventType: string; statusCode: number | null; ok: boolean; error: string | null; attemptedAt: string }
+
+// ---------- Studio features (Canva-inspired) ----------
+export type FontPairingId = 'inter' | 'editorial' | 'modern' | 'mono';
+export interface BrandKitDto {
+  id: string; userId: string; teamId: string | null; name: string;
+  primaryColor: string; accentColor: string; fontPairing: FontPairingId;
+  tagline: string; contactEmail: string; phone: string; address: string;
+  logoAssetId: string | null; socials: Record<string, string>; updatedAt: string;
+}
+export interface FavoriteCollectionDto { id: string; name: string; color: string; templateIds: string[]; createdAt: string }
+export interface ProjectSnapshotDto { id: string; projectId: string; label: string; config: Record<string, string | boolean>; createdByName?: string | null; createdAt: string }
+export interface StudioSectionConfig { id: string; label: string; visible: boolean }
+export interface PreviewCommentDto { id: string; shareId: string; authorName: string; body: string; pinX: number | null; pinY: number | null; resolved: boolean; createdAt: string }
+export interface PreviewShareDto {
+  id: string; token: string; templateId: string; templateSlug?: string; templateName?: string;
+  title: string; config: Record<string, string | boolean>; sections: StudioSectionConfig[];
+  presetId: string | null; expiresAt: string; createdAt: string; commentCount?: number;
+}
+export interface PublicPreviewDto {
+  share: PreviewShareDto;
+  template: { id: string; slug: string; name: string; summary: string; category: string; thumbnailStyle: string; thumbnailAssetId: string | null; accent: string; version: string | null; technologies: string[]; features: string[] };
+  comments: PreviewCommentDto[];
+}

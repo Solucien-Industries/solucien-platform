@@ -31,6 +31,7 @@ import { projectRoutes } from './modules/projects';
 import { commerceRoutes, reconcilePendingPayments } from './modules/commerce';
 import { securityRoutes } from './modules/security';
 import { growthRoutes } from './modules/growth';
+import { studioRoutes } from './modules/studio';
 import { bootstrap } from './seed';
 
 export interface BuildOptions { env?: Partial<Record<keyof Env, string>>; db?: Db; providers?: PaymentProvider[]; provisioner?: Provisioner; autostartJobs?: boolean; logger?: boolean }
@@ -218,7 +219,7 @@ export async function buildApp(opts: BuildOptions = {}) {
 
   rbac.seedDefaults();
   const all = new Routes();
-  for (const part of [authRoutes(ctx), securityRoutes(ctx), templateRoutes(ctx), projectRoutes(ctx), commerceRoutes(ctx), growthRoutes(ctx), adminRoutes(ctx)]) all.defs.push(...part.defs);
+  for (const part of [authRoutes(ctx), securityRoutes(ctx), templateRoutes(ctx), projectRoutes(ctx), commerceRoutes(ctx), growthRoutes(ctx), studioRoutes(ctx), adminRoutes(ctx)]) all.defs.push(...part.defs);
   registerRoutes(app, ctx, all);
 
   const spec = buildOpenApi(all, { title: 'Solucien Platform API', version: '1.0.0' });

@@ -490,4 +490,78 @@ CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
 ALTER TABLE projects ADD COLUMN checklist_json TEXT NOT NULL DEFAULT '{}';
 `,
   },
+  {
+    id: '0009_studio_features',
+    sql: `
+CREATE TABLE IF NOT EXISTS brand_kits (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  team_id TEXT REFERENCES teams(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  primary_color TEXT NOT NULL DEFAULT '#A70B18',
+  accent_color TEXT NOT NULL DEFAULT '#1F4FD8',
+  font_pairing TEXT NOT NULL DEFAULT 'inter',
+  tagline TEXT NOT NULL DEFAULT '',
+  contact_email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  logo_asset_id TEXT,
+  socials_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_brand_kits_user ON brand_kits(user_id);
+
+CREATE TABLE IF NOT EXISTS favorite_collections (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#1F4FD8',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fav_collections_user ON favorite_collections(user_id);
+
+CREATE TABLE IF NOT EXISTS favorite_collection_items (
+  collection_id TEXT NOT NULL REFERENCES favorite_collections(id) ON DELETE CASCADE,
+  template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (collection_id, template_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_snapshots (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proj_snapshots_project ON project_snapshots(project_id, created_at);
+
+CREATE TABLE IF NOT EXISTS preview_shares (
+  id TEXT PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  sections_json TEXT NOT NULL DEFAULT '[]',
+  preset_id TEXT,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_preview_shares_user ON preview_shares(user_id);
+
+CREATE TABLE IF NOT EXISTS preview_comments (
+  id TEXT PRIMARY KEY,
+  share_id TEXT NOT NULL REFERENCES preview_shares(id) ON DELETE CASCADE,
+  author_name TEXT NOT NULL,
+  body TEXT NOT NULL,
+  pin_x REAL,
+  pin_y REAL,
+  resolved INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_preview_comments_share ON preview_comments(share_id, created_at);
+`,
+  },
 ];

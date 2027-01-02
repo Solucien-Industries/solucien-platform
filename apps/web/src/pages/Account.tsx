@@ -7,6 +7,7 @@ import { formatMoney, relativeTime } from '@solucien/utils';
 import type { MfaSetupResult, WebhookDeliveryDto } from '@solucien/types';
 import { Alert, Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, ErrorState, LocaleToggle, Modal, PageHeader, Tabs, TextField, useAsync, useI18n, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
+import { BrandKitCard } from '../components/BrandKitCard';
 
 const WEBHOOK_EVENTS = ['project.ready', 'project.failed', 'webhook.test'] as const;
 
@@ -34,7 +35,8 @@ export function AccountPage() {
   const { user, refresh, logout } = useAuth();
   const { t } = useI18n();
   const toast = useToast();
-  const [tab, setTab] = useState<'security' | 'privacy' | 'developer' | 'push'>('security');
+  const [tab, setTab] = useState<'security' | 'brandkit' | 'privacy' | 'developer' | 'push'>('security');
+  const teams = useAsync(() => api.teams().catch(() => []), []);
   const [name, setName] = useState(user?.name ?? '');
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState({ current: '', next: '' });
@@ -138,10 +140,13 @@ export function AccountPage() {
       <PageHeader title={t('account.title')} />
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'security', label: t('account.tabSecurity') },
+        { id: 'brandkit', label: 'Brand Kit' },
         { id: 'privacy', label: t('account.tabPrivacy') },
         { id: 'developer', label: t('account.tabDeveloper') },
         { id: 'push', label: t('account.tabPush') },
       ]} />
+
+      {tab === 'brandkit' && <BrandKitCard teams={teams.data ?? []} />}
 
       {tab === 'security' && <>
         <Card><CardHeader title={t('acc.profile')} /><div className="card-body stack">

@@ -118,7 +118,14 @@ export function projectRoutes(c: AppContext): Routes {
     const { p, role } = load(params.id, user, 'editor');
     const tpl = c.t.templates.get(p.templateId);
     const config = validateConfig((tpl?.configFields ?? []) as any[], body.config);
-    c.t.projects.update(p.id, { config, updatedAt: now(), lastActivityAt: now() });
+    const ts = now();
+    c.db.transaction(() => {
+      if (p.config && Object.keys(p.config).length > 0) {
+        c.db.prepare('INSERT INTO project_snapshots (id, project_id, label, config_json, created_by, created_at) VALUES (?,?,?,?,?,?)')
+          .run(newId('snp'), p.id, 'Auto-saved before edit', JSON.stringify(p.config), user.id, ts);
+      }
+      c.t.projects.update(p.id, { config, updatedAt: ts, lastActivityAt: ts });
+    })();
     c.audit.record(user, req, { action: 'project.config_updated', entityType: 'project', entityId: p.id, meta: { keys: Object.keys(config) } });
     return full(p, role);
   } });

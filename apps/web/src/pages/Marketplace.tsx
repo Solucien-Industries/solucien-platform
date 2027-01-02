@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ExternalLink, GitBranch, Heart, Search, SearchX, SlidersHorizontal, Star } from 'lucide-react';
+import { ArrowRight, Columns2, ExternalLink, GitBranch, Heart, Search, SearchX, SlidersHorizontal, Star, X } from 'lucide-react';
 import { formatMoney, titleCase } from '@solucien/utils';
 import { useAuth } from '@solucien/auth/react';
 import type { TemplateCard } from '@solucien/types';
 import { COMPANY_INFO } from '@solucien/config';
-import { Badge, Button, EmptyState, ErrorState, Pagination, SearchInput, SelectField, Skeleton, TemplateThumb, useAsync, useDebounced, useI18n, useToast } from '@solucien/ui';
+import { Badge, Button, EmptyState, ErrorState, Modal, Pagination, SearchInput, SelectField, Skeleton, TemplateThumb, useAsync, useDebounced, useI18n, useToast } from '@solucien/ui';
 import { api, errMsg } from '../api';
 import { usePlatform } from '../platform';
 import { AnnouncementBar } from '../components/AnnouncementBar';
@@ -37,7 +37,21 @@ function useFavIds() {
   return { ids, toggle };
 }
 
-export function TemplateTile({ t: tpl, favorited, onToggleFavorite, index = 0 }: { t: TemplateCard; favorited?: boolean; onToggleFavorite?: (tpl: TemplateCard) => void; index?: number }) {
+export function TemplateTile({
+  t: tpl,
+  favorited,
+  onToggleFavorite,
+  compared,
+  onToggleCompare,
+  index = 0,
+}: {
+  t: TemplateCard;
+  favorited?: boolean;
+  onToggleFavorite?: (tpl: TemplateCard) => void;
+  compared?: boolean;
+  onToggleCompare?: (tpl: TemplateCard) => void;
+  index?: number;
+}) {
   const { t } = useI18n();
   const { config } = usePlatform();
   const isOrgRepo = !!tpl.sourceOrg && tpl.sourceOrg.toLowerCase() === config.sourceOrg.toLowerCase();
@@ -47,6 +61,23 @@ export function TemplateTile({ t: tpl, favorited, onToggleFavorite, index = 0 }:
         <Link to={`/templates/${tpl.slug}`} className="tpl-media-link" aria-label={`${tpl.name}: ${tpl.summary}`}>
           <TemplateThumb style={tpl.thumbnailStyle} accent={tpl.accent} src={api.assetUrl(tpl.thumbnailAssetId)} alt="" />
         </Link>
+        <div className="tpl-quick-strip" aria-hidden>
+          <span className="mono">{titleCase(tpl.complexity)}</span>
+          {tpl.version && <span className="mono">v{tpl.version}</span>}
+          <span>{tpl.platforms.slice(0, 2).join(' · ')}</span>
+        </div>
+        {onToggleCompare && (
+          <button
+            type="button"
+            className={`tpl-cmp${compared ? ' active' : ''}`}
+            aria-label={compared ? `Remove ${tpl.name} from compare` : `Compare ${tpl.name}`}
+            aria-pressed={!!compared}
+            title="Compare side-by-side"
+            onClick={() => onToggleCompare(tpl)}
+          >
+            <Columns2 size={13} />
+          </button>
+        )}
         {onToggleFavorite && (
           <button
             type="button"
@@ -181,10 +212,67 @@ export function Home() {
     </div></>;
 }
 
+function useCompareTray() {
+  const toast = useToast();
+  const [items, setItems] = useState<TemplateCard[]>([]);
+  const [open, setOpen] = useState(false);
+  const toggle = (tpl: TemplateCard) => {
+    setItems((prev) => {
+      if (prev.some((x) => x.id === tpl.id)) return prev.filter((x) => x.id !== tpl.id);
+      if (prev.length >= 3) {
+        toast.info('Compare limit', 'You can compare up to 3 templates side by side.');
+        return prev;
+      }
+      return [...prev, tpl];
+    });
+  };
+  const clear = () => { setItems([]); setOpen(false); };
+  const tray = items.length > 0 ? (
+    <>
+      <div className="compare-tray" role="region" aria-label="Template comparison tray">
+        <div className="row-sm wrap" style={{ gap: 8 }}>
+          <strong className="small">Compare ({items.length}/3):</strong>
+          {items.map((x) => (
+            <span key={x.id} className="compare-chip">
+              <span className="truncate" style={{ maxWidth: 140 }}>{x.name}</span>
+              <button type="button" aria-label={`Remove ${x.name}`} onClick={() => toggle(x)}><X size={12} /></button>
+            </span>
+          ))}
+        </div>
+        <div className="row-sm">
+          <Button size="sm" variant="ghost" onClick={clear}>Clear</Button>
+          <Button size="sm" variant="primary" disabled={items.length < 2} onClick={() => setOpen(true)}><Columns2 size={14} />Compare</Button>
+        </div>
+      </div>
+      <Modal open={open} onClose={() => setOpen(false)} size="lg" title="Side-by-side comparison" footer={<Button onClick={() => setOpen(false)}>Close</Button>}>
+        <div className="compare-grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+          {items.map((x) => (
+            <div key={x.id} className="card" style={{ overflow: 'hidden' }}>
+              <div style={{ height: 110, overflow: 'hidden' }}><TemplateThumb style={x.thumbnailStyle} accent={x.accent} src={api.assetUrl(x.thumbnailAssetId)} alt="" /></div>
+              <div className="card-pad stack-sm small">
+                <div className="strong" style={{ fontSize: 15 }}>{x.name}</div>
+                <div className="row-between"><span className="muted">Price</span><strong>{priceLabel(x)}</strong></div>
+                <div className="row-between"><span className="muted">Complexity</span><span>{titleCase(x.complexity)}</span></div>
+                <div className="row-between"><span className="muted">Version</span><code>{x.version ? `v${x.version}` : '—'}</code></div>
+                <div className="row-between"><span className="muted">Platforms</span><span className="right">{x.platforms.join(', ')}</span></div>
+                <div><div className="muted" style={{ marginBottom: 4 }}>Tech stack</div><div className="row-sm wrap">{x.technologies.slice(0, 5).map((tech) => <span className="tag" key={tech}>{tech}</span>)}</div></div>
+                <div><div className="muted" style={{ marginBottom: 4 }}>Key features</div><ul style={{ margin: 0, paddingLeft: 16 }}>{x.features.slice(0, 4).map((f) => <li key={f}>{f}</li>)}</ul></div>
+                <Link className="btn btn-primary btn-sm" to={`/templates/${x.slug}`} onClick={() => setOpen(false)}>Open template</Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Modal>
+    </>
+  ) : null;
+  return { ids: new Set(items.map((x) => x.id)), toggle, tray };
+}
+
 export function Catalogue() {
   const { t } = useI18n();
   const { config } = usePlatform();
   const fav = useFavIds();
+  const cmp = useCompareTray();
   const [sp, setSp] = useSearchParams(); const get = (k: string) => sp.get(k) ?? ''; const urlQ = get('q'); const [q, setQ] = useState(urlQ); const dq = useDebounced(q, 350);
   useEffect(() => { setQ(urlQ); }, [urlQ]);
   const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); n.delete('page'); setSp(n, { replace: true }); };
@@ -201,7 +289,8 @@ export function Catalogue() {
       <div><h4>{t('catalogue.source')}</h4><button className="filter-opt" aria-pressed={get('sourceOrg') === config.sourceOrg} onClick={() => set('sourceOrg', get('sourceOrg') === config.sourceOrg ? '' : config.sourceOrg)}><span>{config.sourceOrg}</span><GitBranch size={12} /></button></div>
       <Group title={t('catalogue.category')} k="category" items={facets.data?.categories} /><Group title={t('catalogue.type')} k="productType" items={facets.data?.productTypes} fmt={titleCase} /><Group title={t('catalogue.platform')} k="platform" items={facets.data?.platforms} /><Group title={t('catalogue.technology')} k="technology" items={facets.data?.technologies.slice(0, 8)} /><Group title={t('catalogue.pricing')} k="access" items={facets.data?.access} fmt={(s) => ({ free: t('common.free'), paid: t('catalogue.paid'), contact: t('common.contactSales') }[s] ?? s)} /></aside>
       <div>{list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.loading && !list.data ? <GridSkeleton /> : list.data && list.data.data.length === 0 ? <EmptyState icon={<SearchX size={20} />} title={t('catalogue.emptyTitle')} description={t('catalogue.emptyDesc')} action={<Button onClick={() => { setQ(''); setSp({}); }}>{t('catalogue.clear')}</Button>} /> :
-        <><div className="tpl-grid">{list.data?.data.map((tpl, i) => <TemplateTile key={tpl.id} t={tpl} index={i} favorited={fav.ids.has(tpl.id)} onToggleFavorite={fav.toggle} />)}</div>{list.data && list.data.meta.total > list.data.meta.pageSize && <div className="card" style={{ marginTop: 24 }}><Pagination page={list.data.meta.page} pageSize={list.data.meta.pageSize} total={list.data.meta.total} onChange={(p) => { const n = new URLSearchParams(sp); n.set('page', String(p)); setSp(n); window.scrollTo({ top: 0 }); }} /></div>}</>}</div></div>
+        <><div className="tpl-grid">{list.data?.data.map((tpl, i) => <TemplateTile key={tpl.id} t={tpl} index={i} favorited={fav.ids.has(tpl.id)} onToggleFavorite={fav.toggle} compared={cmp.ids.has(tpl.id)} onToggleCompare={cmp.toggle} />)}</div>{list.data && list.data.meta.total > list.data.meta.pageSize && <div className="card" style={{ marginTop: 24 }}><Pagination page={list.data.meta.page} pageSize={list.data.meta.pageSize} total={list.data.meta.total} onChange={(p) => { const n = new URLSearchParams(sp); n.set('page', String(p)); setSp(n); window.scrollTo({ top: 0 }); }} /></div>}</>}</div></div>
+    {cmp.tray}
   </div></div>;
 }
 void Badge;

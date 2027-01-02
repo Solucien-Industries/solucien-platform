@@ -44,6 +44,7 @@ const PlansAndTeamsPage = lazy(() => import('./pages/PlansAndTeams').then((m) =>
 const HelpCenterPage = lazy(() => import('./pages/HelpCenter').then((m) => ({ default: m.HelpCenterPage })));
 const CompanyPage = lazy(() => import('./pages/Company').then((m) => ({ default: m.CompanyPage })));
 const FavoritesPage = lazy(() => import('./pages/Favorites').then((m) => ({ default: m.FavoritesPage })));
+const SharedPreviewPage = lazy(() => import('./pages/SharedPreview').then((m) => ({ default: m.SharedPreviewPage })));
 
 function NotificationBell() {
   const nav = useNavigate();
@@ -623,6 +624,7 @@ export function App() {
             <Route path="plans" element={<PlansAndTeamsPage />} />
             <Route path="help" element={<HelpCenterPage />} />
             <Route path="about" element={<CompanyPage />} />
+            <Route path="preview/:token" element={<SharedPreviewPage />} />
             <Route path="*" element={<div className="container page"><Alert tone="info" title="Page not found">That page doesn’t exist. <Link to="/">Go to the marketplace</Link>.</Alert></div>} />
           </Route>
         </Routes>

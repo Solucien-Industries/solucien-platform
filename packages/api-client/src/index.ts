@@ -153,6 +153,27 @@ export class ApiClient {
   webhookDeliveries(id: string) { return this.get<T.WebhookDeliveryDto[]>(`/account/webhooks/${id}/deliveries`); }
   testWebhook(id: string) { return this.send<{ ok: true }>('POST', `/account/webhooks/${id}/test`); }
 
+  // ----- studio (Canva-inspired features) -----
+  brandKits() { return this.get<T.BrandKitDto[]>('/studio/brand-kits'); }
+  saveBrandKit(body: Partial<Omit<T.BrandKitDto, 'id' | 'userId' | 'updatedAt'>> & { id?: string; name: string }) { return this.send<T.BrandKitDto>('PUT', '/studio/brand-kits', body); }
+  deleteBrandKit(id: string) { return this.send<{ ok: true }>('DELETE', `/studio/brand-kits/${id}`); }
+  uploadStudioAsset(file: { filename: string; dataBase64: string }) { return this.send<{ id: string; url: string }>('POST', '/studio/assets', file); }
+  collections() { return this.get<T.FavoriteCollectionDto[]>('/studio/collections'); }
+  createCollection(body: { name: string; color?: string }) { return this.send<T.FavoriteCollectionDto>('POST', '/studio/collections', body); }
+  updateCollection(id: string, body: { name?: string; color?: string }) { return this.send<T.FavoriteCollectionDto>('PATCH', `/studio/collections/${id}`, body); }
+  deleteCollection(id: string) { return this.send<{ ok: true }>('DELETE', `/studio/collections/${id}`); }
+  addToCollection(id: string, templateId: string) { return this.send<{ ok: true }>('POST', `/studio/collections/${id}/items`, { templateId }); }
+  removeFromCollection(id: string, templateId: string) { return this.send<{ ok: true }>('DELETE', `/studio/collections/${id}/items/${templateId}`); }
+  projectSnapshots(projectId: string) { return this.get<T.ProjectSnapshotDto[]>(`/projects/${projectId}/snapshots`); }
+  createProjectSnapshot(projectId: string, label: string) { return this.send<T.ProjectSnapshotDto>('POST', `/projects/${projectId}/snapshots`, { label }); }
+  restoreProjectSnapshot(projectId: string, snapshotId: string) { return this.send<{ ok: true; config: Record<string, string | boolean> }>('POST', `/projects/${projectId}/snapshots/${snapshotId}/restore`); }
+  previewShares() { return this.get<T.PreviewShareDto[]>('/studio/previews'); }
+  createPreviewShare(body: { templateId: string; title: string; config: Record<string, string | boolean>; sections: T.StudioSectionConfig[]; presetId?: string | null; expiresInDays?: number }) { return this.send<T.PreviewShareDto>('POST', '/studio/previews', body); }
+  deletePreviewShare(id: string) { return this.send<{ ok: true }>('DELETE', `/studio/previews/${id}`); }
+  publicPreview(token: string) { return this.get<T.PublicPreviewDto>(`/studio/previews/public/${token}`); }
+  addPreviewComment(token: string, body: { authorName: string; body: string; pinX?: number | null; pinY?: number | null }) { return this.send<T.PreviewCommentDto>('POST', `/studio/previews/public/${token}/comments`, body); }
+  resolvePreviewComment(shareId: string, commentId: string, resolved: boolean) { return this.send<{ ok: true }>('PATCH', `/studio/previews/${shareId}/comments/${commentId}`, { resolved }); }
+
   // ----- payments (customer) -----
   paymentBalance() { return this.get<Array<{ currency: string; balanceMinor: number }>>('/payments/balance'); }
   paymentMethods(currency: string, country?: string) { return this.get<T.PaymentMethodDto[]>('/payments/methods', { currency, country }); }

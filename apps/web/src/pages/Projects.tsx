@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, ExternalLink, FolderGit2, GitBranch, GitPullRequest, Plus, Rocket, RotateCcw, Trash2, UserPlus } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Download, ExternalLink, FolderGit2, GitBranch, GitPullRequest, History, Plus, Printer, Rocket, RotateCcw, Save, Trash2, UserPlus } from 'lucide-react';
 import { formatDate, relativeTime } from '@solucien/utils';
 import { Alert, Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, ErrorState, Field, KeyValue, Modal, PageHeader, PageLoading, ProgressSteps, Segmented, SelectField, StatusBadge, TemplateThumb, TextField, useAsync, useI18n, usePolling, useToast } from '@solucien/ui';
 import type { Project } from '@solucien/types';
@@ -61,6 +61,7 @@ export function ProjectWorkspace() {
         <KeyValue items={[['Repository', p.repoFullName ?? '—'], ['Template version', `v${p.versionLabel}`], ['Pinned commit', <code>{p.commitSha.slice(0, 10)}</code>], ...(p.githubUsername ? [['Collaborator invited', <code>@{p.githubUsername}</code>] as [string, any]] : [])]} /></div></Card>
       <ConfigCard p={p} canEdit={canEdit} onSaved={setData} /></div>}
     {p.status === 'ready' && <SetupChecklistCard p={p} canEdit={canEdit} onSaved={setData} />}
+    {p.status === 'ready' && <SnapshotsCard p={p} canEdit={canEdit} onRestored={reload} />}
     {p.status === 'ready' && (deployLinks.data?.length ?? 0) > 0 && <Card><CardHeader title={t('proj.deploy')} description={t('proj.deploySub')} /><div className="card-body grid grid-2">
       {deployLinks.data!.map((d) => <a key={d.provider} href={d.url} target="_blank" rel="noreferrer noopener" className="card card-pad row-between" style={{ textDecoration: 'none', color: 'inherit' }}>
         <div><div className="strong row-sm"><Rocket size={14} color="var(--primary-ink)" />{d.label}</div><div className="small muted" style={{ marginTop: 3 }}>{d.description}</div></div>
@@ -93,9 +94,61 @@ export function ProjectWorkspace() {
   </div></div>;
 }
 
+function downloadSpecCardPng(p: Project, doneCount: number, totalCount: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 675;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const primary = isHexColor(p.config?.primaryColor) ? String(p.config.primaryColor) : (p.accent || '#A70B18');
+  const grad = ctx.createLinearGradient(0, 0, 1200, 675);
+  grad.addColorStop(0, '#0f172a');
+  grad.addColorStop(0.55, primary);
+  grad.addColorStop(1, '#090d16');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1200, 675);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.beginPath();
+  ctx.roundRect(56, 56, 1088, 563, 28);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.font = '600 20px system-ui, -apple-system, sans-serif';
+  ctx.fillText('SOLUCIEN PROJECT SPEC CARD', 100, 124);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 54px system-ui, -apple-system, sans-serif';
+  ctx.fillText(p.name.slice(0, 32), 100, 210);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.86)';
+  ctx.font = '500 24px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`${p.templateName}  ·  v${p.versionLabel}  ·  ${p.status.toUpperCase()}`, 100, 260);
+
+  ctx.font = '500 20px ui-monospace, monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  ctx.fillText(`Repository: ${p.repoFullName ?? p.name}`, 100, 340);
+  ctx.fillText(`Pinned commit: ${p.commitSha.slice(0, 12)}`, 100, 380);
+  ctx.fillText(`Launch checklist: ${doneCount}/${totalCount} complete`, 100, 420);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.font = '500 18px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`Generated ${new Date().toLocaleDateString()} · Solucien Industries (Pty) Ltd.`, 100, 560);
+
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  const safeSlug = p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || p.id;
+  a.download = `${safeSlug}-spec-card.png`;
+  a.click();
+}
+
 function SetupChecklistCard({ p, canEdit, onSaved }: { p: Project; canEdit: boolean; onSaved: (p: Project) => void }) {
   const { t } = useI18n();
   const toast = useToast();
+  const [celebrate, setCelebrate] = useState(false);
   const items: Array<{ key: 'cloned' | 'env' | 'team' | 'deployed' | 'verified'; label: string }> = [
     { key: 'cloned', label: t('checklist.cloned') },
     { key: 'env', label: t('checklist.env') },
@@ -106,15 +159,48 @@ function SetupChecklistCard({ p, canEdit, onSaved }: { p: Project; canEdit: bool
   const state = p.checklist ?? {};
   const doneCount = items.filter((i) => !!state[i.key]).length;
   const pct = Math.round((doneCount / items.length) * 100);
+  const ringR = 20;
+  const ringC = 2 * Math.PI * ringR;
   const toggle = async (key: 'cloned' | 'env' | 'team' | 'deployed' | 'verified', done: boolean) => {
-    try { onSaved(await api.updateProjectChecklist(p.id, key, done)); }
-    catch (e) { toast.error('Could not update checklist', errMsg(e)); }
+    try {
+      const updated = await api.updateProjectChecklist(p.id, key, done);
+      onSaved(updated);
+      const nextDone = items.filter((i) => !!(updated.checklist ?? {})[i.key]).length;
+      if (done && nextDone === items.length) {
+        setCelebrate(true);
+        toast.success('Ready to share!', 'Every launch checklist step is complete.');
+        setTimeout(() => setCelebrate(false), 3200);
+      }
+    } catch (e) { toast.error('Could not update checklist', errMsg(e)); }
   };
   return (
-    <Card>
-      <CardHeader title={t('checklist.title')} description={t('checklist.desc')} actions={<span className="mono small muted tabular">{doneCount} / {items.length}</span>} />
+    <Card className={`checklist-card${celebrate ? ' celebrate' : ''}`}>
+      {celebrate && (
+        <div className="confetti-layer" aria-hidden>
+          {Array.from({ length: 14 }, (_, i) => (
+            <span key={i} className="confetti-piece" style={{ left: `${8 + (i * 6.5)}%`, animationDelay: `${(i % 5) * 80}ms` }} />
+          ))}
+        </div>
+      )}
+      <CardHeader
+        title={t('checklist.title')}
+        description={t('checklist.desc')}
+        actions={
+          <div className="row-sm wrap">
+            <div className="progress-ring-wrap" aria-label={`${pct}% complete`}>
+              <svg width="48" height="48" viewBox="0 0 48 48">
+                <circle cx="24" cy="24" r={ringR} fill="none" stroke="rgba(128,128,128,0.2)" strokeWidth="4" />
+                <circle cx="24" cy="24" r={ringR} fill="none" stroke="var(--primary)" strokeWidth="4" strokeLinecap="round" strokeDasharray={ringC} strokeDashoffset={ringC - (ringC * pct) / 100} transform="rotate(-90 24 24)" style={{ transition: 'stroke-dashoffset 0.35s ease' }} />
+              </svg>
+              <span className="progress-ring-label mono">{doneCount}/{items.length}</span>
+            </div>
+            <Button size="sm" variant="secondary" onClick={() => downloadSpecCardPng(p, doneCount, items.length)}><Download size={13} />Spec card</Button>
+            <Button size="sm" variant="ghost" onClick={() => window.print()}><Printer size={13} />PDF</Button>
+          </div>
+        }
+      />
       <div className="card-body stack">
-        <div className="checklist-bar" aria-hidden><div className="checklist-bar-fill" style={{ width: `${pct}%` }} /></div>
+        {doneCount === items.length && <Alert tone="success" title="Launch complete">Your project is ready to share — download the spec card above for client handoff.</Alert>}
         <div className="stack-sm">
           {items.map((item) => (
             <label key={item.key} className={`checklist-item ${state[item.key] ? 'done' : ''}`}>
@@ -123,6 +209,67 @@ function SetupChecklistCard({ p, canEdit, onSaved }: { p: Project; canEdit: bool
             </label>
           ))}
         </div>
+      </div>
+    </Card>
+  );
+}
+
+function SnapshotsCard({ p, canEdit, onRestored }: { p: Project; canEdit: boolean; onRestored: () => void }) {
+  const toast = useToast();
+  const snaps = useAsync(() => api.projectSnapshots(p.id).catch(() => []), [p.id, p.updatedAt]);
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const saveSnap = async () => {
+    setBusy(true);
+    try {
+      await api.createProjectSnapshot(p.id, label.trim() || `Checkpoint ${new Date().toLocaleTimeString()}`);
+      setLabel('');
+      snaps.reload();
+      toast.success('Snapshot saved');
+    } catch (e) { toast.error('Could not save snapshot', errMsg(e)); }
+    finally { setBusy(false); }
+  };
+
+  const restore = async (id: string, snapLabel: string) => {
+    try {
+      await api.restoreProjectSnapshot(p.id, id);
+      toast.success('Snapshot restored', `Reverted to “${snapLabel}”.`);
+      onRestored();
+      snaps.reload();
+    } catch (e) { toast.error('Could not restore', errMsg(e)); }
+  };
+
+  return (
+    <Card>
+      <CardHeader title="Version snapshots" description="Restore earlier branding or configuration states at any time." />
+      <div className="card-body stack">
+        {canEdit && (
+          <div className="row wrap" style={{ gap: 8 }}>
+            <div className="grow" style={{ minWidth: 200 }}>
+              <TextField placeholder="Snapshot label, e.g. Before color refresh" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
+            </div>
+            <Button size="sm" variant="secondary" loading={busy} onClick={saveSnap}><Save size={14} />Save snapshot</Button>
+          </div>
+        )}
+        {(snaps.data?.length ?? 0) === 0 ? (
+          <p className="small muted">Snapshots appear automatically whenever you save project settings.</p>
+        ) : (
+          <div className="stack-sm">
+            {snaps.data!.slice(0, 6).map((s) => (
+              <div key={s.id} className="row-between wrap" style={{ padding: '8px 0', borderTop: '1px solid var(--border)', gap: 8 }}>
+                <div className="row-sm small">
+                  <History size={14} className="muted" />
+                  <strong>{s.label}</strong>
+                  <span className="muted">{relativeTime(s.createdAt)}{s.createdByName ? ` · ${s.createdByName}` : ''}</span>
+                </div>
+                {canEdit && (
+                  <Button size="sm" variant="ghost" onClick={() => void restore(s.id, s.label)}><RotateCcw size={13} />Restore</Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </Card>
   );
